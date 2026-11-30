@@ -7,20 +7,22 @@ import com.qualcomm.robotcore.util.Range;
 
 @TeleOp (name = "ArcadeDrive")
 public class DriveTrain extends OpMode {
-    DcMotor[] motor = new DcMotor[3];
-    public static final double POTENCIA_MAXIMA = 0.5;
+    private DcMotor motorDir, motorEsq, motorIntake;
+    private static final double POTENCIA_MAXIMA = 0.5;
+    private static final double TICKS_POR_VOLTA = 537.6;
+    private static final double CIRCUNFERENCIA_RODA = (9.66 * Math.PI);
 
     @Override
     public void init(){
         initHardware();
-        telemetry.addData("Hardware Status", "Registered");
+        telemetry.addData("Status do Hardware", "Registrado");
     }
 
     @Override
     public void loop(){
         // Odometria
         double totalDistance = getCurrentDistance();
-        telemetry.addData("Distance", "%.1f cm", totalDistance);
+        telemetry.addData("Distance", "%.0f cm", totalDistance);
 
         driveRobot();
         runIntakeControl();
@@ -28,59 +30,50 @@ public class DriveTrain extends OpMode {
 
     private void initHardware(){
         // Registra os motores do Drive Train
-        motor[0] = hardwareMap.get(DcMotor.class, "motorDir");
-        motor[1] = hardwareMap.get(DcMotor.class, "motorEsq");
-        motor[2] = hardwareMap.get(DcMotor.class, "motorIntake");
+        motorDir = hardwareMap.get(DcMotor.class, "motorDir");
+        motorEsq = hardwareMap.get(DcMotor.class, "motorEsq");
+        motorIntake = hardwareMap.get(DcMotor.class, "motorIntake");
 
-        // Reverte o sentido de um dos motores da base
-        motor[1].setDirection(DcMotor.Direction.REVERSE);
+        // Reverte o sentido de um dos motores da base e do Intake
+        motorDir.setDirection(DcMotor.Direction.REVERSE);
+        motorIntake.setDirection(DcMotor.Direction.REVERSE);
     }
-    private double getCurrentDistance(){
-        // Calcula a distância percorrida por ambos os motores juntos
-        Double[] distance = new Double[2];
-        for (int i = 0; i < 2; i++) {
-            int ticks = motor[i].getCurrentPosition();
-            double cm = (ticks / 537.6) * (9.66 * Math.PI);
-            distance[i] = cm;
-        }
-        return (distance[0] + distance[1]) / 2.0;
+    private double getCurrentDistance() {
+        int ticksDir = motorDir.getCurrentPosition();
+        int ticksEsq = motorEsq.getCurrentPosition();
+
+        double ticksPercorridos = (ticksDir + ticksEsq) / 2.0;
+        double distancia = (ticksPercorridos / TICKS_POR_VOLTA) * CIRCUNFERENCIA_RODA;
+
+        return  Math.round(distancia);
     }
     private void driveRobot(){
         DcMotor.ZeroPowerBehavior stateMotor;
         double currentMax = POTENCIA_MAXIMA;
 
         // Recebe os valores dos analógicos do controle
-        double stickY = -gamepad1.left_stick_y;
-        double stickX = gamepad1.left_stick_x;
+        double stickY = gamepad1.left_stick_x;
+        double stickX = -gamepad1.left_stick_y;
 
-        // Se o botão RB é pressionado, os motores funcionam na capacidade máxima
-        if (gamepad1.right_bumper)
+        // Se o botão LB é pressionado, os motores funcionam na capacidade máxima
+        if (gamepad1.left_bumper)
             currentMax = 1.0;
 
         // Guarda as potências individuais de cada motor
         double leftMove = Range.clip(stickY - stickX, -currentMax, currentMax);
         double rightMove = Range.clip(stickY + stickX, -currentMax, currentMax);
 
-        motor[0].setPower(rightMove);
-        motor[1].setPower(leftMove);
-
-        // Se ambos os motores estiverem parados, as rodas são travadas
-        stateMotor = ((leftMove == 0.0) && (rightMove == 0.0)) ?
-                DcMotor.ZeroPowerBehavior.BRAKE : DcMotor.ZeroPowerBehavior.FLOAT;
-
-        for (int i = 0; i < 2; i++)
-            motor[i].setZeroPowerBehavior(stateMotor);
+        motorDir.setPower(rightMove);
+        motorEsq.setPower(leftMove);
     }
     private void runIntakeControl(){
-        boolean intakeLigado;
-        if (gamepad1.left_bumper) { // Se o botão LB estiver pressionado, o intake é ligado
-            motor[2].setPower(0.75);
-            intakeLigado = true;
-        }
-        else { // Caso contrário, ele permanece desligado
-            motor[2].setPower(0.0);
-            intakeLigado = false;
-        }
-        telemetry.addData("Intake Status", intakeLigado ? "On" : "Off");
+        boolean intakeAndTransfer = gamepad1.right_bumper;
+
+        double intakePower = intakeAndTransfer ? 1.0 : 0.0;
+
+        motorIntake.setPower(intakePower);
+
+        telemetry.addData("Status do Coletor",
+                intakeAndTransfer ? "Funcionando" : "Parado");
     }
 }

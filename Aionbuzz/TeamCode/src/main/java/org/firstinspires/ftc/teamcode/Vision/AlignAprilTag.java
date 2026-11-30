@@ -23,8 +23,9 @@ public class AlignAprilTag extends OpMode {
     @Override
     public void init() {
         aprilTag = new RepositoryAprilTag(hardwareMap);
+
         telemetry.setMsTransmissionInterval(50);
-        telemetry.addLine("AlignAprilTag iniciado");
+        telemetry.addLine("AlignAprilTags iniciado");
         telemetry.addLine("A = alterna Manual/Alinhamento");
         telemetry.addLine("D-pad = seleciona a Hive");
         telemetry.update();
@@ -35,6 +36,10 @@ public class AlignAprilTag extends OpMode {
         aprilTag.start();
         modoAutomatico = false;
         ultimoA = false;
+        ultimoUp = false;
+        ultimoRight = false;
+        ultimoDown = false;
+        ultimoLeft = false;
         cronometroLoop.reset();
     }
 
@@ -44,12 +49,10 @@ public class AlignAprilTag extends OpMode {
         processarBotaoModo();
 
         if (modoAutomatico) {
-            double deltaTime = cronometroLoop.seconds();
-            cronometroLoop.reset();
-            aprilTag.updateAlignment(
-                    telemetry,
-                    deltaTime
-            );
+            double deltaTime = obterDeltaTime();
+            aprilTag.updateAlignment(telemetry, deltaTime);
+
+            // Sincroniza caso o repository cancele por timeout ou perda do alvo.
             if (!aprilTag.isAlignmentActive()) {
                 modoAutomatico = false;
             }
@@ -60,9 +63,18 @@ public class AlignAprilTag extends OpMode {
         }
 
         adicionarTelemetriaAprilTag();
-        atualizarShooter();
-        atualizarIntake();
         telemetry.update();
+    }
+
+    private double obterDeltaTime() {
+        double deltaTime = cronometroLoop.seconds();
+        cronometroLoop.reset();
+
+        if (deltaTime <= 0.0 || Double.isNaN(deltaTime)) {
+            return 0.05;
+        }
+
+        return deltaTime;
     }
 
     private void processarBotaoModo() {
@@ -75,6 +87,7 @@ public class AlignAprilTag extends OpMode {
                 aprilTag.cancelAlignment();
             }
         }
+
         ultimoA = gamepad1.a;
     }
 
@@ -99,18 +112,28 @@ public class AlignAprilTag extends OpMode {
     }
 
     private void dirigirManualmente() {
-        double frente = -gamepad1.left_stick_y;
-        double giro = -gamepad1.left_stick_x;
+        double frente = gamepad1.left_stick_y;
+        double giro = gamepad1.left_stick_x;
         double velocidade = gamepad1.right_bumper ? 1.0 : 0.5;
-        aprilTag.setDrivePower(frente * velocidade, giro * velocidade);
+
+        aprilTag.setDrivePower(
+                frente * velocidade,
+                giro * velocidade
+        );
     }
 
     private void adicionarTelemetriaAprilTag() {
         RepositoryAprilTag.DebugSnapshot debug =
                 aprilTag.getDebugSnapshot();
 
-        telemetry.addData("Modo", modoAutomatico
-                ? "AUTOMÁTICO" : "MANUAL");
+        telemetry.addData(
+                "Modo",
+                modoAutomatico ? "AUTOMÁTICO" : "MANUAL"
+        );
+        telemetry.addData(
+                "Alinhamento ativo",
+                aprilTag.isAlignmentActive()
+        );
         telemetry.addData("Hive", aprilTag.getHiveSelecionada());
         telemetry.addData("Alvo encontrado", debug.alvoEncontrado);
         telemetry.addData("Status", debug.status);
@@ -122,15 +145,12 @@ public class AlignAprilTag extends OpMode {
         telemetry.addData("Potência giro", "%.3f", debug.potenciaGiro);
         telemetry.addData("Ciclos estáveis", debug.ciclosEstaveis);
         telemetry.addData("Ciclos sem alvo", debug.ciclosSemAlvo);
-        telemetry.addData("Tempo automático", "%.2f s",
-                debug.tempoAlinhamento);
+        telemetry.addData(
+                "Tempo automático",
+                "%.2f s",
+                debug.tempoAlinhamento
+        );
         telemetry.addData("Motivo saída", aprilTag.getMotivoSaida());
-    }
-
-    private void atualizarShooter() {
-    }
-
-    private void atualizarIntake() {
     }
 
     @Override
