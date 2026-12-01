@@ -6,7 +6,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
 
-@TeleOp(name = "Test Shooter", group = "Testes")
+
 public class TestShooter extends OpMode {
 
     // ==================== CONSTANTES ====================

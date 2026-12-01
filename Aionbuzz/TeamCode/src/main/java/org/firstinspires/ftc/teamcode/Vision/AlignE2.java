@@ -14,7 +14,7 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 import java.util.List;
 
 
-@TeleOp
+
 public class AlignE2 extends OpMode {
     private AprilTagProcessor processor;
     private VisionPortal visionPortal;

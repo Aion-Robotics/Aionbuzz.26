@@ -24,7 +24,7 @@ public class DriveTrain extends OpMode {
         double totalDistance = getCurrentDistance();
         telemetry.addData("Distance", "%.0f cm", totalDistance);
 
-        driveRobot();
+        dirigirRobo();
         runIntakeControl();
     }
 
@@ -35,7 +35,7 @@ public class DriveTrain extends OpMode {
         motorIntake = hardwareMap.get(DcMotor.class, "motorIntake");
 
         // Reverte o sentido de um dos motores da base e do Intake
-        motorDir.setDirection(DcMotor.Direction.REVERSE);
+        motorEsq.setDirection(DcMotor.Direction.REVERSE);
         motorIntake.setDirection(DcMotor.Direction.REVERSE);
     }
     private double getCurrentDistance() {
@@ -47,21 +47,20 @@ public class DriveTrain extends OpMode {
 
         return  Math.round(distancia);
     }
-    private void driveRobot(){
-        DcMotor.ZeroPowerBehavior stateMotor;
-        double currentMax = POTENCIA_MAXIMA;
+    private void dirigirRobo(){
+        double maximoAtual = POTENCIA_MAXIMA;
 
         // Recebe os valores dos analógicos do controle
-        double stickY = gamepad1.left_stick_x;
-        double stickX = -gamepad1.left_stick_y;
+        double stickY = -gamepad1.left_stick_y;
+        double stickX = gamepad1.left_stick_x;
 
         // Se o botão LB é pressionado, os motores funcionam na capacidade máxima
         if (gamepad1.left_bumper)
-            currentMax = 1.0;
+            maximoAtual = 1.0;
 
         // Guarda as potências individuais de cada motor
-        double leftMove = Range.clip(stickY - stickX, -currentMax, currentMax);
-        double rightMove = Range.clip(stickY + stickX, -currentMax, currentMax);
+        double leftMove = Range.clip(stickY - stickX, -maximoAtual, maximoAtual);
+        double rightMove = Range.clip(stickY + stickX, -maximoAtual, maximoAtual);
 
         motorDir.setPower(rightMove);
         motorEsq.setPower(leftMove);

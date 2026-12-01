@@ -14,7 +14,7 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagSingleDetection;
 
 import java.util.ArrayList;
 
-@TeleOp(name = "Diagnóstico Câmera 2")
+
 public class Camera extends OpMode {
 
     private static final int CAMERA_WIDTH = 640;

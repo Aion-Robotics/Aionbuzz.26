@@ -62,12 +62,15 @@ public class Movimentacao {
     public void dirigirArcade(double eixoY, double eixoX, double limite) {
         limite = Range.clip(Math.abs(limite), 0.0, 1.0);
 
+        // Filtra os valores obtidos dos analógicos
         double frente = Range.clip(eixoY, -1.0, 1.0);
         double curva = Range.clip(eixoX, -1.0, 1.0);
 
+        // Guarda as potências individuais de cada motor
         double potenciaEsquerda = Range.clip(frente - curva, -limite, limite);
         double potenciaDireita = Range.clip(frente + curva, -limite, limite);
 
+        // Atribui as potências a ambos os motores
         definirPotencias(potenciaEsquerda, potenciaDireita);
     }
 
