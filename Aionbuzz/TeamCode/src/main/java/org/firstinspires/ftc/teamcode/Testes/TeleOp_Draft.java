@@ -21,8 +21,9 @@ public class TeleOp_Draft extends OpMode {
         drive = new Movimentacao(hardwareMap);
         shooter = new ShooterController(hardwareMap);
         coletor = new IntakeTransferController(hardwareMap);
-
-        // Prepara o shooter
+    }
+    @Override
+    public void start(){
         shooter.start();
     }
 

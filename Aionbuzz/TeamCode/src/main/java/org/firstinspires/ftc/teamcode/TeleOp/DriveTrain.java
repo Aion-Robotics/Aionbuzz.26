@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.TeleOp;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.Range;
 
 @TeleOp (name = "ArcadeDrive")
@@ -25,7 +26,7 @@ public class DriveTrain extends OpMode {
         telemetry.addData("Distance", "%.0f cm", totalDistance);
 
         dirigirRobo();
-        runIntakeControl();
+        controlarIntake();
     }
 
     private void initHardware(){
@@ -34,9 +35,9 @@ public class DriveTrain extends OpMode {
         motorEsq = hardwareMap.get(DcMotor.class, "motorEsq");
         motorIntake = hardwareMap.get(DcMotor.class, "motorIntake");
 
-        // Reverte o sentido de um dos motores da base e do Intake
-        motorEsq.setDirection(DcMotor.Direction.REVERSE);
-        motorIntake.setDirection(DcMotor.Direction.REVERSE);
+        // Reverte o sentido de um dos motores da base
+        motorDir.setDirection(DcMotor.Direction.REVERSE);
+        motorIntake.setDirection(DcMotorSimple.Direction.REVERSE);
     }
     private double getCurrentDistance() {
         int ticksDir = motorDir.getCurrentPosition();
@@ -51,21 +52,21 @@ public class DriveTrain extends OpMode {
         double maximoAtual = POTENCIA_MAXIMA;
 
         // Recebe os valores dos analógicos do controle
-        double stickY = -gamepad1.left_stick_y;
-        double stickX = gamepad1.left_stick_x;
+        double eixoY = -gamepad1.left_stick_y;
+        double eixoX = gamepad1.left_stick_x;
 
         // Se o botão LB é pressionado, os motores funcionam na capacidade máxima
         if (gamepad1.left_bumper)
             maximoAtual = 1.0;
 
         // Guarda as potências individuais de cada motor
-        double leftMove = Range.clip(stickY - stickX, -maximoAtual, maximoAtual);
-        double rightMove = Range.clip(stickY + stickX, -maximoAtual, maximoAtual);
+        double movimentoEsq = Range.clip(eixoY + eixoX, -maximoAtual, maximoAtual);
+        double movimentoDir = Range.clip(eixoY - eixoX, -maximoAtual, maximoAtual);
 
-        motorDir.setPower(rightMove);
-        motorEsq.setPower(leftMove);
+        motorDir.setPower(movimentoDir);
+        motorEsq.setPower(movimentoEsq);
     }
-    private void runIntakeControl(){
+    private void controlarIntake(){
         boolean intakeAndTransfer = gamepad1.right_bumper;
 
         double intakePower = intakeAndTransfer ? 1.0 : 0.0;
