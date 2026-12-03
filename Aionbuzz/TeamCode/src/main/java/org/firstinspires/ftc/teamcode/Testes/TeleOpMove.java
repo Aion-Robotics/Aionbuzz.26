@@ -28,4 +28,8 @@ public class TeleOpMove extends OpMode {
             drive.ligarIntake();
         else drive.pararIntake();
     }
+    @Override
+    public void stop(){
+        drive.pararTudo();
+    }
 }

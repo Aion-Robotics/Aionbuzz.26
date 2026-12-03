@@ -17,71 +17,55 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
+/**
+ * AlignE4: deslocamento contínuo por range, sem pulsos de parada.
+ *
+ * O range filtrado atualiza o controle em intervalos definidos, enquanto os
+ * motores continuam em movimento. A rampa limita a variação da potência.
+ * O bearing continua sendo apenas uma condição de segurança nesta etapa.
+ */
 @TeleOp(name = "AlignE4")
 public class AlignE4 extends OpMode {
 
     private static final int CAMERA_WIDTH = 640;
     private static final int CAMERA_HEIGHT = 480;
 
-    // Distâncias calibradas para as duas angulações do shooter.
     private static final double RANGE_SHOOTER_B_IN = 62.2;
     private static final double RANGE_SHOOTER_X_IN = 54.0;
     private static final double TOLERANCIA_RANGE_IN = 2.0;
     private static final double REATIVACAO_RANGE_IN = 3.0;
-    private static final double ALFA_FILTRO_RANGE = 0.50;
     private static final double DEADBAND_RANGE_IN = 1.0;
+    private static final double ALFA_FILTRO_RANGE = 0.35;
 
-    // Estratégias experimentais: testar uma por vez.
-    private static final boolean USAR_PID_RANGE = false;
-    private static final double RAMPA_MAX_VARIACAO_POR_S = 4.0;
-    private static final double PID_KP_RANGE = 0.030;
-    private static final double PID_KI_RANGE = 0.000;
-    private static final double PID_KD_RANGE = 0.006;
-    private static final double PID_POTENCIA_MINIMA = 0.30;
-    private static final double PID_POTENCIA_MAXIMA = 0.50;
-    private static final double PULSO_LONGE_S = 0.28;
-    private static final double PULSO_MEDIO_S = 0.20;
-    private static final double PULSO_PERTO_S = 0.14;
-    private static final double RAMPA_FINAL_PULSO_S = 0.12;
-    private static final int CICLOS_CONFIRMACAO_PULSO = 1;
-    private static final double ALFA_CALIBRACAO_PULSO = 0.25;
-    private static final double AJUSTE_CALIBRACAO_PULSO = 0.125;
-    private static final double FATOR_PULSO_MINIMO = 0.65;
-    private static final double FATOR_PULSO_MAXIMO = 1.35;
-    private static final int MAX_REGISTROS_TENTATIVA = 12;
+    // O PID é atualizado intermitentemente, mas o comando permanece aplicado.
+    private static final double INTERVALO_ATUALIZACAO_CONTROLE_S = 0.08;
+    private static final double KP_AVANCO = 0.030;
+    private static final double KD_AVANCO = 0.003;
+    private static final double KP_RE = 0.024;
+    private static final double KD_RE = 0.002;
+    private static final double KI_RANGE = 0.000;
+    private static final double LIMITE_INTEGRAL_RANGE = 10.0;
 
-    // Faixas de potência para vencer o atrito sem iniciar com excesso.
-    private static final double POTENCIA_RANGE_LONGE = 0.45;
-    private static final double POTENCIA_RANGE_MEDIA = 0.35;
-    private static final double POTENCIA_RANGE_PERTO = 0.30;
+    // Limiares menores perto do alvo evitam que o robô continue empurrando
+    // forte demais e fique alternando entre avanço e ré.
+    private static final double POTENCIA_MINIMA_AVANCO = 0.30;
+    private static final double POTENCIA_MINIMA_RE = 0.35;
+    private static final double POTENCIA_MAXIMA_AUTOMATICO = 0.70;
+    private static final double RAMPA_MAX_VARIACAO_POR_S = 5.5;
+    private static final double TEMPO_TRANSICAO_ALVO_S = 0.25;
+    private static final double POTENCIA_INICIAL_TRANSICAO_ALVO = 0.24;
 
-    // A ré manual funciona com 0,50. Usa-se o mesmo valor no ajuste
-    // automático próximo para evitar ficar no limiar do atrito.
-    private static final double POTENCIA_RE_PERTO = 0.50;
-
-    private static final double ERRO_RANGE_GRANDE_IN = 6.0;
-    private static final double ERRO_RANGE_MEDIO_IN = 2.0;
-    // Nesta etapa o robô ainda não corrige o bearing automaticamente.
-    // Portanto, não deve deslocar se a Hive estiver muito fora do centro.
     private static final double BEARING_MAXIMO_DESLOCAMENTO_GRAUS = 8.0;
-
     private static final double POTENCIA_MANUAL = 0.50;
     private static final double TIMEOUT_TOTAL_S = 8.0;
-
-    // Segurança: durante perda momentânea, o robô para e aguarda.
     private static final double TEMPO_PERDA_TOLERADA_S = 0.35;
-    private static final int CICLOS_ESTAVEIS_NECESSARIOS = 2;
     private static final int CICLOS_REAQUISICAO_NECESSARIOS = 2;
+    private static final int MAX_REGISTROS_TENTATIVA = 12;
 
     private enum Estado {
         MANUAL,
         PROCURANDO_ALVO,
         DESLOCANDO,
-        AJUSTE_FINAL,
-        PLANEJANDO_PULSO,
-        EXECUTANDO_PULSO,
-        FINALIZANDO_PULSO,
-        CONFIRMANDO_RANGE,
         ALINHADO,
         FALHA
     }
@@ -94,32 +78,28 @@ public class AlignE4 extends OpMode {
     private final ElapsedTime cronometroAutomatico = new ElapsedTime();
     private final ElapsedTime cronometroPerda = new ElapsedTime();
     private final ElapsedTime cronometroRampa = new ElapsedTime();
-    private final ElapsedTime cronometroPid = new ElapsedTime();
-    private final ElapsedTime cronometroPulso = new ElapsedTime();
+    private final ElapsedTime cronometroControle = new ElapsedTime();
+    private final ElapsedTime cronometroTransicaoAlvo = new ElapsedTime();
 
     private Estado estado = Estado.MANUAL;
     private boolean ultimoA;
     private boolean ultimoB;
     private boolean ultimoX;
+
     private double rangeAlvoAtual = RANGE_SHOOTER_B_IN;
     private String shooterAtual = "B";
-    private int ciclosEstaveis;
     private double ultimoRange = Double.NaN;
     private double ultimoBearing = Double.NaN;
     private double rangeFiltrado = Double.NaN;
     private double comandoAvancoAtual;
-    private double erroAnteriorPid;
-    private double integralPid;
+    private double comandoAvancoAlvo;
+    private double erroAnteriorControle;
+    private double integralRange;
     private int ciclosAlvoValido;
-    private double comandoPulso;
-    private double duracaoPulsoS;
-    private int ciclosConfirmacaoPulso;
-    private double fatorPulsoAvanco = 1.0;
-    private double fatorPulsoRe = 1.0;
+    private boolean transicaoAlvoAtiva;
+
     private double rangeInicialTentativa = Double.NaN;
-    private double rangeInicioPulso = Double.NaN;
-    private double erroInicioPulso = Double.NaN;
-    private int pulsosTentativa;
+    private int atualizacoesControleTentativa;
     private long numeroTentativa;
     private boolean tentativaRegistrada;
 
@@ -127,7 +107,7 @@ public class AlignE4 extends OpMode {
             new double[MAX_REGISTROS_TENTATIVA];
     private final double[] historicoRangeFinal =
             new double[MAX_REGISTROS_TENTATIVA];
-    private final int[] historicoPulsos =
+    private final int[] historicoAtualizacoes =
             new int[MAX_REGISTROS_TENTATIVA];
     private final String[] historicoShooter =
             new String[MAX_REGISTROS_TENTATIVA];
@@ -151,16 +131,11 @@ public class AlignE4 extends OpMode {
 
         parar();
         telemetry.setMsTransmissionInterval(100);
-        telemetry.addLine("ETAPA 4A - DISTANCIA APRILTAG");
-        telemetry.addLine("A = manual / parada");
-        telemetry.addLine("B = automático Shooter B / 62,2 in");
-        telemetry.addLine("X = automático Shooter X / 54,0 in");
-        telemetry.addLine("Stick esquerdo = controle manual");
-        telemetry.addLine("B novamente durante automático = parada");
-        telemetry.addData("Shooter selecionado", "%s - %.1f in",
-                shooterAtual, rangeAlvoAtual);
-        telemetry.addData("Tolerância / reativação", "%.1f / %.1f in",
-                TOLERANCIA_RANGE_IN, REATIVACAO_RANGE_IN);
+        telemetry.addLine("ALIGN E4 - MOVIMENTO CONTÍNUO");
+        telemetry.addLine("A = manual | B = Shooter B / 62,2 in");
+        telemetry.addLine("X = Shooter X / 54,0 in");
+        telemetry.addLine("Stick esquerdo = direção manual");
+        telemetry.addLine("B/X = selecionar diretamente o alinhamento");
         telemetry.update();
     }
 
@@ -170,22 +145,10 @@ public class AlignE4 extends OpMode {
         ultimoA = false;
         ultimoB = false;
         ultimoX = false;
-        ciclosEstaveis = 0;
-        ultimoRange = Double.NaN;
-        ultimoBearing = Double.NaN;
-        rangeFiltrado = Double.NaN;
-        comandoAvancoAtual = 0.0;
-        erroAnteriorPid = 0.0;
-        integralPid = 0.0;
-        ciclosAlvoValido = 0;
-        comandoPulso = 0.0;
-        duracaoPulsoS = 0.0;
-        ciclosConfirmacaoPulso = 0;
-        fatorPulsoAvanco = 1.0;
-        fatorPulsoRe = 1.0;
         numeroTentativa = 0;
         limparHistorico();
-        cronometroPulso.reset();
+        resetarMedicoes();
+        transicaoAlvoAtiva = false;
         parar();
     }
 
@@ -199,7 +162,7 @@ public class AlignE4 extends OpMode {
             mostrarPoseAprilTagManual();
         } else if (estado == Estado.FALHA) {
             parar();
-            executarTelemetriaBase("FALHA - pressione B");
+            executarTelemetriaBase("FALHA - pressione B ou X");
         } else {
             executarAutomatico();
         }
@@ -208,28 +171,18 @@ public class AlignE4 extends OpMode {
     }
 
     private void processarBotoes() {
-        if (gamepad1.a && !ultimoA
-                && estado != Estado.MANUAL) {
+        if (gamepad1.a && !ultimoA && estado != Estado.MANUAL) {
             voltarParaManual();
         }
 
-        if (gamepad1.x && !ultimoX
-                && (estado == Estado.MANUAL || estado == Estado.FALHA)) {
-            selecionarShooterX();
-            if (estado == Estado.MANUAL) {
-                iniciarAutomatico();
-            } else {
-                voltarParaManual();
-            }
+        if (gamepad1.b && !ultimoB) {
+            selecionarShooterB();
+            iniciarAutomatico();
         }
 
-        if (gamepad1.b && !ultimoB) {
-            if (estado == Estado.MANUAL) {
-                selecionarShooterB();
-                iniciarAutomatico();
-            } else if (estado != Estado.FALHA) {
-                voltarParaManual();
-            }
+        if (gamepad1.x && !ultimoX) {
+            selecionarShooterX();
+            iniciarAutomatico();
         }
 
         ultimoA = gamepad1.a;
@@ -237,47 +190,68 @@ public class AlignE4 extends OpMode {
         ultimoX = gamepad1.x;
     }
 
-    private void selecionarShooterX() {
-        rangeAlvoAtual = RANGE_SHOOTER_X_IN;
-        shooterAtual = "X";
-    }
-
     private void selecionarShooterB() {
         rangeAlvoAtual = RANGE_SHOOTER_B_IN;
         shooterAtual = "B";
     }
 
+    private void selecionarShooterX() {
+        rangeAlvoAtual = RANGE_SHOOTER_X_IN;
+        shooterAtual = "X";
+    }
+
     private void iniciarAutomatico() {
+        boolean jaEstavaAutomatico = estado != Estado.MANUAL
+                && estado != Estado.FALHA;
+
+        // Ao trocar B <-> X durante o automático, fecha o registro anterior,
+        // mas não zera a potência atual: a rampa faz a transição suavemente.
+        if (jaEstavaAutomatico) {
+            registrarTentativa(ultimoRange);
+            transicaoAlvoAtiva = true;
+            cronometroTransicaoAlvo.reset();
+        } else {
+            transicaoAlvoAtiva = false;
+        }
+
         estado = Estado.PROCURANDO_ALVO;
-        ciclosEstaveis = 0;
-        ultimoRange = Double.NaN;
-        ultimoBearing = Double.NaN;
-        rangeFiltrado = Double.NaN;
-        comandoAvancoAtual = 0.0;
-        erroAnteriorPid = 0.0;
-        integralPid = 0.0;
-        ciclosAlvoValido = 0;
-        comandoPulso = 0.0;
-        duracaoPulsoS = 0.0;
-        ciclosConfirmacaoPulso = 0;
+        if (!jaEstavaAutomatico) {
+            resetarMedicoes();
+            parar();
+        } else {
+            comandoAvancoAlvo = 0.0;
+            erroAnteriorControle = 0.0;
+            integralRange = 0.0;
+            ciclosAlvoValido = 0;
+        }
+
         numeroTentativa++;
         rangeInicialTentativa = Double.NaN;
-        rangeInicioPulso = Double.NaN;
-        erroInicioPulso = Double.NaN;
-        pulsosTentativa = 0;
+        if (jaEstavaAutomatico && !Double.isNaN(ultimoRange)) {
+            rangeInicialTentativa = ultimoRange;
+        }
+        atualizacoesControleTentativa = 0;
         tentativaRegistrada = false;
         cronometroAutomatico.reset();
         cronometroPerda.reset();
         cronometroRampa.reset();
-        cronometroPid.reset();
-        cronometroPulso.reset();
-        parar();
+        cronometroControle.reset();
+    }
+
+    private void resetarMedicoes() {
+        ultimoRange = Double.NaN;
+        ultimoBearing = Double.NaN;
+        rangeFiltrado = Double.NaN;
+        comandoAvancoAtual = 0.0;
+        comandoAvancoAlvo = 0.0;
+        erroAnteriorControle = 0.0;
+        integralRange = 0.0;
+        ciclosAlvoValido = 0;
     }
 
     private void voltarParaManual() {
         registrarTentativa(ultimoRange);
         estado = Estado.MANUAL;
-        ciclosEstaveis = 0;
         parar();
     }
 
@@ -286,7 +260,7 @@ public class AlignE4 extends OpMode {
             estado = Estado.FALHA;
             parar();
             registrarTentativa(ultimoRange);
-            telemetry.addData("Automático", "TIMEOUT");
+            telemetry.addData("Estado", "TIMEOUT");
             return;
         }
 
@@ -301,6 +275,7 @@ public class AlignE4 extends OpMode {
         if (Double.isNaN(rangeInicialTentativa)) {
             rangeInicialTentativa = rangeBruto;
         }
+
         ciclosAlvoValido++;
         if (ciclosAlvoValido < CICLOS_REAQUISICAO_NECESSARIOS) {
             parar();
@@ -310,6 +285,52 @@ public class AlignE4 extends OpMode {
             return;
         }
 
+        atualizarLeitura(rangeBruto, alvo.ftcPose.bearing);
+
+        if (Math.abs(ultimoBearing)
+                > BEARING_MAXIMO_DESLOCAMENTO_GRAUS) {
+            parar();
+            estado = Estado.PROCURANDO_ALVO;
+            comandoAvancoAlvo = 0.0;
+            telemetry.addData("Estado", "AGUARDANDO CENTRALIZAÇÃO");
+            adicionarTelemetria(rangeBruto);
+            telemetry.addLine("Base parada: centralize a Hive manualmente");
+            return;
+        }
+
+        double erroRange = rangeAlvoAtual - rangeFiltrado;
+        double moduloErro = Math.abs(erroRange);
+
+        if (estado == Estado.ALINHADO
+                && moduloErro <= REATIVACAO_RANGE_IN) {
+            parar();
+            adicionarTelemetria(rangeBruto);
+            telemetry.addData("Estado", "ALINHADO - histerese");
+            return;
+        }
+
+        if (moduloErro <= TOLERANCIA_RANGE_IN) {
+            estado = Estado.ALINHADO;
+            comandoAvancoAlvo = 0.0;
+            aplicarDeslocamentoSuave(0.0);
+            registrarTentativa(ultimoRange);
+            adicionarTelemetria(rangeBruto);
+            telemetry.addData("Estado", "ALINHADO");
+            return;
+        }
+
+        estado = Estado.DESLOCANDO;
+        if (cronometroControle.seconds() >= INTERVALO_ATUALIZACAO_CONTROLE_S) {
+            comandoAvancoAlvo = calcularComandoContinuo(erroRange);
+            cronometroControle.reset();
+            atualizacoesControleTentativa++;
+        }
+
+        aplicarDeslocamentoSuave(comandoAvancoAlvo);
+        adicionarTelemetria(rangeBruto);
+    }
+
+    private void atualizarLeitura(double rangeBruto, double bearing) {
         if (Double.isNaN(rangeFiltrado)) {
             rangeFiltrado = rangeBruto;
         } else {
@@ -317,244 +338,57 @@ public class AlignE4 extends OpMode {
                     * (rangeBruto - rangeFiltrado);
         }
         ultimoRange = rangeFiltrado;
-        ultimoBearing = alvo.ftcPose.bearing;
-
-        if (Math.abs(ultimoBearing)
-                > BEARING_MAXIMO_DESLOCAMENTO_GRAUS) {
-            parar();
-            estado = Estado.PROCURANDO_ALVO;
-            telemetry.addData("Estado", "AGUARDANDO CENTRALIZAÇÃO");
-            adicionarTelemetriaRange(rangeBruto, 0.0);
-            telemetry.addLine("Base parada: centralize a Hive manualmente");
-            return;
-        }
-
-        double erroRange = rangeAlvoAtual - ultimoRange;
-        double moduloErro = Math.abs(erroRange);
-
-        if (estado == Estado.ALINHADO
-                && moduloErro <= REATIVACAO_RANGE_IN) {
-            parar();
-            registrarTentativa(ultimoRange);
-            adicionarTelemetriaRange(rangeBruto, 0.0);
-            telemetry.addData("Estado", "ALINHADO - histerese");
-            return;
-        }
-
-        if (estado == Estado.EXECUTANDO_PULSO) {
-            if (cronometroPulso.seconds() < duracaoPulsoS) {
-                aplicarDeslocamentoSuave(comandoPulso);
-                adicionarTelemetriaRange(rangeBruto, comandoPulso);
-                return;
-            }
-            estado = Estado.FINALIZANDO_PULSO;
-            cronometroPulso.reset();
-        }
-
-        if (estado == Estado.FINALIZANDO_PULSO) {
-            aplicarDeslocamentoSuave(0.0);
-            if (cronometroPulso.seconds() < RAMPA_FINAL_PULSO_S) {
-                adicionarTelemetriaRange(rangeBruto, 0.0);
-                return;
-            }
-            parar();
-            estado = Estado.CONFIRMANDO_RANGE;
-            ciclosConfirmacaoPulso = 0;
-        }
-
-        if (estado == Estado.CONFIRMANDO_RANGE) {
-            parar();
-            ciclosConfirmacaoPulso++;
-            adicionarTelemetriaRange(rangeBruto, 0.0);
-            telemetry.addData("Confirmação do pulso", "%d/%d",
-                    ciclosConfirmacaoPulso, CICLOS_CONFIRMACAO_PULSO);
-            if (ciclosConfirmacaoPulso < CICLOS_CONFIRMACAO_PULSO) {
-                return;
-            }
-            atualizarCalibracaoPulso(ultimoRange);
-            estado = Estado.PLANEJANDO_PULSO;
-        }
-
-        if (moduloErro <= TOLERANCIA_RANGE_IN) {
-            parar();
-            estado = Estado.ALINHADO;
-            registrarTentativa(ultimoRange);
-            adicionarTelemetriaRange(rangeBruto, 0.0);
-            telemetry.addData("Estado", "ALINHADO");
-            return;
-        }
-
-        comandoPulso = calcularAvancoRange(erroRange);
-        duracaoPulsoS = calcularDuracaoPulso(moduloErro);
-        rangeInicioPulso = ultimoRange;
-        erroInicioPulso = erroRange;
-        pulsosTentativa++;
-        ciclosConfirmacaoPulso = 0;
-        cronometroPulso.reset();
-        cronometroRampa.reset();
-        estado = Estado.EXECUTANDO_PULSO;
-        aplicarDeslocamentoSuave(comandoPulso);
-        adicionarTelemetriaRange(rangeBruto, comandoPulso);
+        ultimoBearing = bearing;
     }
 
-    private double calcularDuracaoPulso(double moduloErro) {
-        double duracaoBase;
-        if (moduloErro > 8.0) {
-            duracaoBase = PULSO_LONGE_S;
-        } else if (moduloErro > 3.0) {
-            duracaoBase = PULSO_MEDIO_S;
-        } else {
-            duracaoBase = PULSO_PERTO_S;
-        }
-
-        double fator = comandoPulso > 0.0
-                ? fatorPulsoAvanco
-                : fatorPulsoRe;
-        return Range.clip(duracaoBase * fator,
-                PULSO_PERTO_S * FATOR_PULSO_MINIMO,
-                PULSO_LONGE_S * FATOR_PULSO_MAXIMO);
-    }
-
-    private void atualizarCalibracaoPulso(double rangeFinal) {
-        if (Double.isNaN(rangeInicioPulso)
-                || Double.isNaN(erroInicioPulso)) {
-            return;
-        }
-
-        double erroFinal = rangeAlvoAtual - rangeFinal;
-        double deslocamento = Math.abs(rangeInicioPulso - rangeFinal);
-        if (deslocamento < 0.25) {
-            return;
-        }
-
-        double fatorAtual = comandoPulso > 0.0
-                ? fatorPulsoAvanco
-                : fatorPulsoRe;
-
-        // Se cruzou o alvo, o próximo pulso nessa direção deve ser menor.
-        if (erroInicioPulso * erroFinal < 0.0) {
-            fatorAtual *= 1.0 - ALFA_CALIBRACAO_PULSO;
-            // Se ainda está fora da tolerância sem cruzar, aumenta moderadamente.
-        } else if (Math.abs(erroFinal) > TOLERANCIA_RANGE_IN) {
-            fatorAtual *= 1.0 + AJUSTE_CALIBRACAO_PULSO;
-        } else {
-            fatorAtual *= 0.98;
-        }
-
-        fatorAtual = Range.clip(fatorAtual,
-                FATOR_PULSO_MINIMO, FATOR_PULSO_MAXIMO);
-        if (comandoPulso > 0.0) {
-            fatorPulsoAvanco = fatorAtual;
-        } else {
-            fatorPulsoRe = fatorAtual;
-        }
-    }
-
-    private void registrarTentativa(double rangeFinal) {
-        if (tentativaRegistrada || Double.isNaN(rangeInicialTentativa)) {
-            return;
-        }
-
-        if (historicoPulsos[MAX_REGISTROS_TENTATIVA - 1] != 0) {
-            for (int i = 1; i < MAX_REGISTROS_TENTATIVA; i++) {
-                historicoRangeInicial[i - 1] = historicoRangeInicial[i];
-                historicoRangeFinal[i - 1] = historicoRangeFinal[i];
-                historicoPulsos[i - 1] = historicoPulsos[i];
-                historicoShooter[i - 1] = historicoShooter[i];
-            }
-        }
-
-        int indice = 0;
-        while (indice < MAX_REGISTROS_TENTATIVA
-                && historicoPulsos[indice] != 0) {
-            indice++;
-        }
-        indice = Math.min(indice, MAX_REGISTROS_TENTATIVA - 1);
-        historicoRangeInicial[indice] = rangeInicialTentativa;
-        historicoRangeFinal[indice] = rangeFinal;
-        historicoPulsos[indice] = pulsosTentativa;
-        historicoShooter[indice] = shooterAtual;
-        tentativaRegistrada = true;
-    }
-
-    private void limparHistorico() {
-        for (int i = 0; i < MAX_REGISTROS_TENTATIVA; i++) {
-            historicoRangeInicial[i] = Double.NaN;
-            historicoRangeFinal[i] = Double.NaN;
-            historicoPulsos[i] = 0;
-            historicoShooter[i] = "";
-        }
-    }
-
-    private void adicionarTelemetriaRange(double rangeBruto,
-                                          double comando) {
-        telemetry.addData("Estado", "%s | %s", estado, shooterAtual);
-        telemetry.addData("Alvo", "%.1f in | Range %.1f bruto %.1f",
-                rangeAlvoAtual, ultimoRange, rangeBruto);
-        telemetry.addData("Erro", "%.1f in | Bearing %.1f graus",
-                rangeAlvoAtual - ultimoRange, ultimoBearing);
-        telemetry.addData("Pulso", "%d | cmd %.2f | %.2f s",
-                pulsosTentativa, comando, duracaoPulsoS);
-        telemetry.addData("Tentativa", "%d | %.1f -> %.1f in",
-                numeroTentativa, rangeInicialTentativa, ultimoRange);
-        telemetry.addData("Fator A/R", "%.2f / %.2f",
-                fatorPulsoAvanco, fatorPulsoRe);
-    }
-
-    private void tratarPerdaTemporaria() {
-        parar();
-        estado = Estado.PROCURANDO_ALVO;
-        ciclosAlvoValido = 0;
-        rangeFiltrado = Double.NaN;
-        erroAnteriorPid = 0.0;
-        integralPid = 0.0;
-
-        double tempoPerda = cronometroPerda.seconds();
-        if (tempoPerda >= TEMPO_PERDA_TOLERADA_S) {
-            estado = Estado.FALHA;
-            registrarTentativa(ultimoRange);
-            telemetry.addData("Estado", "FALHA - AprilTag perdida");
-            telemetry.addData("Tempo sem alvo", "%.2f s", tempoPerda);
-        } else {
-            telemetry.addData("Estado", "AGUARDANDO REAQUISIÇÃO");
-            telemetry.addData("Tempo sem alvo", "%.2f / %.2f s",
-                    tempoPerda, TEMPO_PERDA_TOLERADA_S);
-            telemetry.addLine("Base parada por segurança");
-        }
-    }
-
-    private double calcularAvancoRange(double erroRange) {
+    private double calcularComandoContinuo(double erroRange) {
         double erroControle = aplicarDeadband(erroRange);
         if (erroControle == 0.0) {
+            integralRange = 0.0;
+            erroAnteriorControle = 0.0;
             return 0.0;
         }
 
-        if (USAR_PID_RANGE) {
-            return calcularAvancoPid(erroControle);
+        double dt = Math.max(0.01, cronometroControle.seconds());
+        integralRange += erroControle * dt;
+        integralRange = Range.clip(integralRange,
+                -LIMITE_INTEGRAL_RANGE, LIMITE_INTEGRAL_RANGE);
+
+        double derivada = (erroControle - erroAnteriorControle) / dt;
+        erroAnteriorControle = erroControle;
+
+        boolean precisaRecuar = erroControle > 0.0;
+        double kp = precisaRecuar ? KP_RE : KP_AVANCO;
+        double kd = precisaRecuar ? KD_RE : KD_AVANCO;
+        double saida = kp * erroControle
+                + KI_RANGE * integralRange
+                + kd * derivada;
+
+        double modulo = Math.abs(saida);
+        double potenciaMinima = precisaRecuar
+                ? POTENCIA_MINIMA_RE : POTENCIA_MINIMA_AVANCO;
+        modulo = Math.max(potenciaMinima, modulo);
+        modulo = Math.min(POTENCIA_MAXIMA_AUTOMATICO, modulo);
+
+        // Na troca B <-> X, limita temporariamente o primeiro comando.
+        // O limite cresce de forma progressiva até a potência normal, evitando
+        // o solavanco causado pela mudança instantânea do erro de range.
+        if (transicaoAlvoAtiva) {
+            double tempoTransicao = cronometroTransicaoAlvo.seconds();
+            if (tempoTransicao >= TEMPO_TRANSICAO_ALVO_S) {
+                transicaoAlvoAtiva = false;
+            } else {
+                double progresso = tempoTransicao / TEMPO_TRANSICAO_ALVO_S;
+                double limiteTransicao = POTENCIA_INICIAL_TRANSICAO_ALVO
+                        + (POTENCIA_MAXIMA_AUTOMATICO
+                        - POTENCIA_INICIAL_TRANSICAO_ALVO) * progresso;
+                modulo = Math.min(modulo, limiteTransicao);
+            }
         }
 
-        double moduloErro = Math.abs(erroControle);
-        double moduloPotencia;
-
-        if (moduloErro > ERRO_RANGE_GRANDE_IN) {
-            moduloPotencia = POTENCIA_RANGE_LONGE;
-        } else if (moduloErro > ERRO_RANGE_MEDIO_IN) {
-            moduloPotencia = POTENCIA_RANGE_MEDIA;
-        } else {
-            moduloPotencia = POTENCIA_RANGE_PERTO;
-        }
-
-        // erroRange positivo significa que o robô está perto demais e precisa
-        // recuar. Usa uma potência específica para evitar empacar no limiar.
-        if (erroControle > 0.0 && moduloErro <= ERRO_RANGE_MEDIO_IN) {
-            moduloPotencia = POTENCIA_RE_PERTO;
-        }
-
-        // Com a base validada, avanco positivo significa avanço físico.
-        // Como erroRange = alvo - range:
-        // range maior que o alvo -> erro negativo -> avançar positivo.
-        // range menor que o alvo -> erro positivo -> recuar negativo.
-        return -Math.copySign(moduloPotencia, erroControle);
+        // erro positivo: range abaixo do alvo, então deve recuar.
+        // erro negativo: range acima do alvo, então deve avançar.
+        return -Math.copySign(modulo, erroControle);
     }
 
     private double aplicarDeadband(double erroRange) {
@@ -564,32 +398,14 @@ public class AlignE4 extends OpMode {
         return erroRange - Math.copySign(DEADBAND_RANGE_IN, erroRange);
     }
 
-    private double calcularAvancoPid(double erro) {
-        double dt = Math.max(0.01, cronometroPid.seconds());
-        cronometroPid.reset();
-
-        integralPid += erro * dt;
-        integralPid = Range.clip(integralPid, -10.0, 10.0);
-        double derivada = (erro - erroAnteriorPid) / dt;
-        erroAnteriorPid = erro;
-
-        double saida = PID_KP_RANGE * erro
-                + PID_KI_RANGE * integralPid
-                + PID_KD_RANGE * derivada;
-        double modulo = Math.abs(saida);
-        modulo = Math.max(PID_POTENCIA_MINIMA, modulo);
-        modulo = Math.min(PID_POTENCIA_MAXIMA, modulo);
-        return -Math.copySign(modulo, saida);
-    }
-
-    private void aplicarDeslocamentoSuave(double avancoAlvo) {
+    private void aplicarDeslocamentoSuave(double comandoAlvo) {
         double dt = Math.max(0.01, cronometroRampa.seconds());
         cronometroRampa.reset();
         double variacaoMaxima = RAMPA_MAX_VARIACAO_POR_S * dt;
-        double diferenca = avancoAlvo - comandoAvancoAtual;
+        double diferenca = comandoAlvo - comandoAvancoAtual;
 
         if (Math.abs(diferenca) <= variacaoMaxima) {
-            comandoAvancoAtual = avancoAlvo;
+            comandoAvancoAtual = comandoAlvo;
         } else {
             comandoAvancoAtual += Math.copySign(variacaoMaxima, diferenca);
         }
@@ -598,14 +414,75 @@ public class AlignE4 extends OpMode {
     }
 
     private void aplicarDeslocamentoDireto(double avanco) {
-        // Nesta etapa não há giro automático:
-        // potência física esquerda = potência física direita = avanco.
         double fisicaEsq = Range.clip(avanco, -1.0, 1.0);
         double fisicaDir = Range.clip(avanco, -1.0, 1.0);
 
-        // O motor esquerdo está REVERSE no SDK.
+        // Mistura física validada: motor esquerdo está REVERSE no SDK.
         motorEsq.setPower(-fisicaEsq);
         motorDir.setPower(fisicaDir);
+    }
+
+    private void tratarPerdaTemporaria() {
+        parar();
+        comandoAvancoAlvo = 0.0;
+        ciclosAlvoValido = 0;
+
+        double tempoPerda = cronometroPerda.seconds();
+        if (tempoPerda >= TEMPO_PERDA_TOLERADA_S) {
+            estado = Estado.FALHA;
+            registrarTentativa(ultimoRange);
+            telemetry.addData("Estado", "FALHA - AprilTag perdida");
+            telemetry.addData("Tempo sem alvo", "%.2f s", tempoPerda);
+        } else {
+            estado = Estado.PROCURANDO_ALVO;
+            telemetry.addData("Estado", "AGUARDANDO REAQUISIÇÃO");
+            telemetry.addData("Tempo sem alvo", "%.2f / %.2f s",
+                    tempoPerda, TEMPO_PERDA_TOLERADA_S);
+            telemetry.addLine("Base parada por segurança");
+        }
+    }
+
+    private void registrarTentativa(double rangeFinal) {
+        if (tentativaRegistrada || Double.isNaN(rangeInicialTentativa)) {
+            return;
+        }
+
+        for (int i = MAX_REGISTROS_TENTATIVA - 1; i > 0; i--) {
+            historicoRangeInicial[i] = historicoRangeInicial[i - 1];
+            historicoRangeFinal[i] = historicoRangeFinal[i - 1];
+            historicoAtualizacoes[i] = historicoAtualizacoes[i - 1];
+            historicoShooter[i] = historicoShooter[i - 1];
+        }
+
+        historicoRangeInicial[0] = rangeInicialTentativa;
+        historicoRangeFinal[0] = rangeFinal;
+        historicoAtualizacoes[0] = atualizacoesControleTentativa;
+        historicoShooter[0] = shooterAtual;
+        tentativaRegistrada = true;
+    }
+
+    private void limparHistorico() {
+        for (int i = 0; i < MAX_REGISTROS_TENTATIVA; i++) {
+            historicoRangeInicial[i] = Double.NaN;
+            historicoRangeFinal[i] = Double.NaN;
+            historicoAtualizacoes[i] = 0;
+            historicoShooter[i] = "";
+        }
+    }
+
+    private void adicionarTelemetria(double rangeBruto) {
+        telemetry.addData("Estado", "%s | %s", estado, shooterAtual);
+        telemetry.addData("Alvo", "%.1f in | Range %.1f bruto %.1f",
+                rangeAlvoAtual, ultimoRange, rangeBruto);
+        telemetry.addData("Erro", "%.1f in | Bearing %.1f graus",
+                rangeAlvoAtual - ultimoRange, ultimoBearing);
+        telemetry.addData("Comando", "atual %.2f | alvo %.2f",
+                comandoAvancoAtual, comandoAvancoAlvo);
+        telemetry.addData("Tentativa", "%d | %.1f -> %.1f in",
+                numeroTentativa, rangeInicialTentativa, ultimoRange);
+        telemetry.addData("Atualizações", "%d | Kp/Kd A %.3f/%.3f R %.3f/%.3f",
+                atualizacoesControleTentativa,
+                KP_AVANCO, KD_AVANCO, KP_RE, KD_RE);
     }
 
     private void executarControleManual() {
@@ -625,13 +502,11 @@ public class AlignE4 extends OpMode {
 
         motorEsq.setPower(-fisicaEsq);
         motorDir.setPower(fisicaDir);
-
         telemetry.addData("Estado", "MANUAL | %s", shooterAtual);
     }
 
     private void mostrarPoseAprilTagManual() {
         AprilTagDetection alvo = encontrarMelhorCluster();
-
         if (alvo == null || alvo.ftcPose == null) {
             telemetry.addData("Tag", "SEM DETECÇÃO");
             return;
@@ -639,13 +514,11 @@ public class AlignE4 extends OpMode {
 
         double range = alvo.ftcPose.range;
         double bearing = alvo.ftcPose.bearing;
-        double erroRange = rangeAlvoAtual - range;
-
         ultimoRange = range;
         ultimoBearing = bearing;
 
         telemetry.addData("Range", "%.1f in | alvo %.1f | erro %.1f",
-                range, rangeAlvoAtual, erroRange);
+                range, rangeAlvoAtual, rangeAlvoAtual - range);
         telemetry.addData("Bearing", "%.1f graus", bearing);
     }
 
@@ -671,7 +544,6 @@ public class AlignE4 extends OpMode {
 
             AprilTagClusterDetection cluster =
                     (AprilTagClusterDetection) deteccao;
-
             if (cluster.metadata == null
                     || Math.abs(deteccao.ftcPose.roll) >= 90.0) {
                 continue;
@@ -682,7 +554,6 @@ public class AlignE4 extends OpMode {
                 melhor = deteccao;
             }
         }
-
         return melhor;
     }
 

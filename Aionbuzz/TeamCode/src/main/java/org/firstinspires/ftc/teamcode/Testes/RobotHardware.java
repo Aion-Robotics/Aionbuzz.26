@@ -150,8 +150,8 @@ public class RobotHardware {
         public static Config defaults() {
             return new Config(
                     "motorDir", "motorEsq", "motorIntake",
-                    DcMotorSimple.Direction.REVERSE,
                     DcMotorSimple.Direction.FORWARD,
+                    DcMotorSimple.Direction.REVERSE,
                     DcMotorSimple.Direction.FORWARD,
                     0.5,
                     537.6,
