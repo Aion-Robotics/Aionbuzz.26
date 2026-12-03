@@ -3,6 +3,7 @@
     import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
     import com.qualcomm.robotcore.eventloop.opmode.OpMode;
     import com.qualcomm.robotcore.hardware.DcMotor;
+    import com.qualcomm.robotcore.hardware.DcMotorSimple;
     import com.qualcomm.robotcore.util.ElapsedTime;
     import com.qualcomm.robotcore.util.Range;
 
@@ -217,7 +218,8 @@
             motorDir = hardwareMap.get(DcMotor.class, "motorDir");
             motorEsq = hardwareMap.get(DcMotor.class, "motorEsq");
             gyro = new GyroController(hardwareMap);
-            motorEsq.setDirection(DcMotor.Direction.REVERSE);
+            motorEsq.setDirection(DcMotor.Direction.FORWARD);
+            //Tentativa de ajuste para a reversão dos motores.
             motorDir.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             motorEsq.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             motorDir.setMode(DcMotor.RunMode.RUN_USING_ENCODER);

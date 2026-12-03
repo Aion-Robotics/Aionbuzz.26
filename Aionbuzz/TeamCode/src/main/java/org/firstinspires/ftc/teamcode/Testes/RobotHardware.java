@@ -44,8 +44,8 @@ public class RobotHardware {
         if (config.resetarEncodersAoInicializar) {
             resetarEncoders();
         } else {
-            motorDir.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-            motorEsq.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            motorDir.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            motorEsq.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }
     }
 
@@ -57,8 +57,8 @@ public class RobotHardware {
     /** Drive arcade com limite de potência escolhido pelo chamador. */
     public void dirigir(double frente, double giro, double limitePotencia) {
         double limite = Range.clip(Math.abs(limitePotencia), 0.0, 1.0);
-        double esquerda = frente + giro;
-        double direita = frente - giro;
+        double esquerda = frente - giro;
+        double direita = frente + giro;
         double escala = Math.max(1.0, Math.max(Math.abs(esquerda), Math.abs(direita)));
 
         motorEsq.setPower(Range.clip(esquerda / escala, -1.0, 1.0) * limite);
@@ -88,8 +88,8 @@ public class RobotHardware {
     public void resetarEncoders() {
         motorDir.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motorEsq.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        motorDir.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        motorEsq.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        motorDir.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        motorEsq.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
 
     /** Zera todos os motores controlados por esta classe. */
@@ -152,7 +152,7 @@ public class RobotHardware {
                     "motorDir", "motorEsq", "motorIntake",
                     DcMotorSimple.Direction.REVERSE,
                     DcMotorSimple.Direction.FORWARD,
-                    DcMotorSimple.Direction.REVERSE,
+                    DcMotorSimple.Direction.FORWARD,
                     0.5,
                     537.6,
                     9.6,
