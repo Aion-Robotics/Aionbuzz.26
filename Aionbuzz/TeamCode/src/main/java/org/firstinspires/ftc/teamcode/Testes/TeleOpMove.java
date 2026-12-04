@@ -16,7 +16,7 @@ public class TeleOpMove extends OpMode {
     public void loop(){
         double potenciaMaxima = config.potenciaMaxima;
 
-        double eixoY = -gamepad1.left_stick_y;
+        double eixoY = - gamepad1.left_stick_y;
         double eixoX = gamepad1.left_stick_x;
 
         if (gamepad1.left_bumper)

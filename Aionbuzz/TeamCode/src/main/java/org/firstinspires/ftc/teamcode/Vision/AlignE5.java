@@ -17,13 +17,6 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
-/**
- * AlignE5 - primeira integração de range e bearing.
- *
- * O range controla avanço/ré e o bearing controla o giro. Os dois comandos
- * são misturados em uma base diferencial para permitir retas e curvas.
- * Os encoders ainda não participam do controle nesta primeira versão.
- */
 @TeleOp(name = "AlignE5")
 public class AlignE5 extends OpMode {
 
@@ -33,11 +26,10 @@ public class AlignE5 extends OpMode {
     private static final double RANGE_SHOOTER_B_IN = 61.3;
     private static final double RANGE_SHOOTER_X_IN = 54.0;
     private static final double TOLERANCIA_RANGE_IN = 2.0;
-    private static final double REATIVACAO_RANGE_IN = 3.0;
     private static final double DEADBAND_RANGE_IN = 1.0;
     private static final double ALFA_FILTRO_RANGE = 0.35;
 
-    private static final double TOLERANCIA_BEARING_GRAUS = 0.80;
+    private static final double TOLERANCIA_BEARING_GRAUS = 1.0;
     private static final double REATIVACAO_BEARING_GRAUS = 1.20;
     private static final double BEARING_MAXIMO_GRAUS = 8.0;
     private static final int JANELA_MEDIA_BEARING = 5;
@@ -102,7 +94,6 @@ public class AlignE5 extends OpMode {
     private String shooterAtual = "B";
     private double rangeFiltrado = Double.NaN;
     private double ultimoRange = Double.NaN;
-    private double ultimoBearing = Double.NaN;
     private double comandoAvancoAtual;
     private double comandoGiroAtual;
     private double comandoAvancoAlvo;
@@ -138,7 +129,7 @@ public class AlignE5 extends OpMode {
         parar();
         telemetry.setMsTransmissionInterval(100);
         telemetry.addLine("ALIGN E5 - RANGE + BEARING");
-        telemetry.addLine("A = manual | B = 62,2 in | X = 54,0 in");
+        telemetry.addLine("A = manual | B = 61,3 in | X = 54,0 in");
         telemetry.addLine("B/X trocam diretamente o alvo automático");
         telemetry.update();
     }
@@ -289,8 +280,6 @@ public class AlignE5 extends OpMode {
                     * (rangeBruto - rangeFiltrado);
         }
         ultimoRange = rangeFiltrado;
-        ultimoBearing = bearingBruto;
-
         if (!bearingValido) {
             for (int i = 0; i < JANELA_MEDIA_BEARING; i++) {
                 historicoBearing[i] = bearingBruto;
@@ -352,9 +341,6 @@ public class AlignE5 extends OpMode {
             ciclosBearingDentro = 0;
         }
 
-        // Retém o último comando durante uma janela curta. A câmera continua
-        // sendo lida; somente a decisão de zero não ocorre imediatamente.
-        // A retenção também decai até zero para dissipar a energia final.
         if (retencaoGiroAtiva
                 && cronometroJanelaGiro.seconds() < TEMPO_JANELA_GIRO_S) {
             erroBearingAnterior = erroBearing;
@@ -375,8 +361,6 @@ public class AlignE5 extends OpMode {
             }
         }
 
-        // Depois da confirmação, pequenas oscilações até 1,20 grau não
-        // reativam o giro. A saída para zero passa pela rampa física.
         if (bearingConfirmado
                 && moduloErro <= REATIVACAO_BEARING_GRAUS) {
             erroBearingAnterior = erroBearing;
@@ -538,7 +522,6 @@ public class AlignE5 extends OpMode {
     private void resetarLeitura() {
         rangeFiltrado = Double.NaN;
         ultimoRange = Double.NaN;
-        ultimoBearing = Double.NaN;
         bearingFiltrado = 0.0;
         bearingValido = false;
         indiceBearing = 0;
