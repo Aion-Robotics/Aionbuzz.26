@@ -9,14 +9,6 @@ import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.teamcode.Repository.GyroController;
 import org.firstinspires.ftc.teamcode.TeleOp.TeleopRegionalConfig;
 
-/**
- * Fase 1 do Autônomo BioBuzz: Leave-Park de segurança.
- *
- * Executa apenas um deslocamento para sair da posição inicial e alcançar
- * uma posição segura. Não utiliza AprilTag, shooter, intake ou flor.
- *
- * O OpMode é iterativo de propósito: não usa sleep() nem bloqueia o loop.
- */
 @Autonomous(name = "LeavePark")
 public class LeavePark extends OpMode {
 
@@ -24,27 +16,31 @@ public class LeavePark extends OpMode {
     // Valores iniciais de teste — ajustar na arena física.
     // =============================================================
 
-    /** Aproximadamente um tile da arena BioBuzz. */
-    private static final double DISTANCIA_LEAVE_PARK_CM = 60.0;
+    /** Distância inicial de teste do LeavePark. */
+    private static final double DISTANCIA_LEAVE_PARK_CM = 230.0;
+
+    /** Distância do segundo avanço após o giro. */
+    private static final double DISTANCIA_SEGUNDO_AVANCO_CM = 90.0;
 
     /** Potência nominal do deslocamento por encoder. */
-    private static final double POTENCIA_LEAVE_PARK = 0.35;
-
-    /**
-     * Compensação inicial para o motor direito, que está mais lento no teste.
-     * 1.00 = sem compensação; aumentar se o robô continuar curvando.
-     */
-    private static final double FATOR_MOTOR_DIREITO = 1.05;
-
-    /** Correção de heading durante o deslocamento. */
-    private static final double KP_HEADING = 0.018;
-    private static final double CORRECAO_HEADING_MAXIMA = 0.12;
+    private static final double POTENCIA_LEAVE_PARK = 0.50;
 
     /** Margem para considerar os motores chegados ao alvo. */
     private static final int TOLERANCIA_TICKS = 20;
 
     /** Proteção contra travamento ou escala incorreta. */
-    private static final double TIMEOUT_MOVIMENTO_S = 4.0;
+    private static final double TIMEOUT_MOVIMENTO_S = 25.0;
+
+    /** Giro solicitado após o deslocamento: positivo = esquerda. */
+    private static final double ANGULO_GIRO_ESQUERDA_GRAUS = 90.0;
+
+    /** Proteção contra travamento durante o giro. */
+    private static final double TIMEOUT_GIRO_S = 5.0;
+
+    /** Verificação assíncrona do zero dos encoders após o giro. */
+    private static final double TIMEOUT_RESET_ENCODERS_S = 0.30;
+    private static final int TOLERANCIA_RESET_TICKS = 5;
+    private static final int CICLOS_RESET_ESTAVEL = 3;
 
     private DcMotor motorDir;
     private DcMotor motorEsq;
@@ -52,12 +48,21 @@ public class LeavePark extends OpMode {
 
     private Estado estado = Estado.NAO_INICIADO;
     private long inicioMovimentoNanos;
+    private long inicioResetNanos;
     private int alvoDir;
     private int alvoEsq;
+    private int ciclosResetEncoders;
+    private String motivoFalha = "";
+    private double ultimoAnguloGiro;
+    private double ultimoErroGiro;
+    private double ultimaPotenciaGiro;
 
     private enum Estado {
         NAO_INICIADO,
         MOVENDO,
+        GIRANDO,
+        RESETANDO_ENCODERS,
+        MOVENDO_APOS_GIRO,
         FINALIZADO,
         FALHA
     }
@@ -81,8 +86,10 @@ public class LeavePark extends OpMode {
 
         motorDir.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motorEsq.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        motorDir.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        motorEsq.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        // O TeleOp não usa RUN_USING_ENCODER. Mantemos a mesma resposta
+        // de potência e apenas lemos os encoders para medir a distância.
+        motorDir.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        motorEsq.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
         gyro = new GyroController(hardwareMap);
         pararMotores();
@@ -104,11 +111,11 @@ public class LeavePark extends OpMode {
         alvoDir = calcularTicks(DISTANCIA_LEAVE_PARK_CM);
         alvoEsq = calcularTicks(DISTANCIA_LEAVE_PARK_CM);
 
-        // Mantém RUN_USING_ENCODER para aplicar exatamente a mesma
-        // convenção de sinais do TeleOp durante o avanço:
+        // Mantém RUN_WITHOUT_ENCODER para aplicar exatamente a mesma
+        // resposta de potência e convenção de sinais do TeleOp:
         // motorEsq.setPower(-esquerda) e motorDir.setPower(direita).
-        motorDir.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        motorEsq.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        motorDir.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        motorEsq.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
         inicioMovimentoNanos = System.nanoTime();
         estado = Estado.MOVENDO;
@@ -116,8 +123,13 @@ public class LeavePark extends OpMode {
 
     @Override
     public void loop() {
-        if (estado == Estado.MOVENDO) {
+        if (estado == Estado.MOVENDO
+                || estado == Estado.MOVENDO_APOS_GIRO) {
             atualizarMovimento();
+        } else if (estado == Estado.GIRANDO) {
+            atualizarGiro();
+        } else if (estado == Estado.RESETANDO_ENCODERS) {
+            atualizarResetEncoders();
         } else {
             pararMotores();
         }
@@ -131,26 +143,31 @@ public class LeavePark extends OpMode {
         boolean chegouEsq = chegouAoAlvo(motorEsq, alvoEsq);
 
         if (chegouDir && chegouEsq) {
-            finalizarComSucesso();
+            if (estado == Estado.MOVENDO) {
+                iniciarGiroEsquerda();
+            } else {
+                finalizarComSucesso();
+            }
             return;
         }
 
         if (tempoMovimento >= TIMEOUT_MOVIMENTO_S) {
+            motivoFalha = "TIMEOUT_DESLOCAMENTO";
             estado = Estado.FALHA;
             pararMotores();
             return;
         }
 
+        // Teste limpo: sem compensação de motor e sem correção automática
+        // do gyro. Assim, a execução reproduz somente o avanço do TeleOp.
+        //
         // Mesma lógica de mistura do TeleOp:
         // avanco = -left_stick_y;
         // giro = -left_stick_x;
         // esquerda = avanco + giro;
         // direita = avanco - giro;
         double avanco = POTENCIA_LEAVE_PARK;
-        double giro = gyro.headingCorrection(
-                KP_HEADING,
-                CORRECAO_HEADING_MAXIMA
-        );
+        double giro = 0.0;
 
         double esquerda = Range.clip(
                 avanco + giro,
@@ -158,7 +175,7 @@ public class LeavePark extends OpMode {
                 1.0
         );
         double direita = Range.clip(
-                (avanco - giro) * FATOR_MOTOR_DIREITO,
+                avanco - giro,
                 -1.0,
                 1.0
         );
@@ -169,10 +186,107 @@ public class LeavePark extends OpMode {
         motorDir.setPower(direita);
     }
 
+    private void iniciarGiroEsquerda() {
+        pararMotores();
+        gyro.startTurn(
+                ANGULO_GIRO_ESQUERDA_GRAUS,
+                TIMEOUT_GIRO_S
+        );
+        inicioMovimentoNanos = System.nanoTime();
+        estado = Estado.GIRANDO;
+    }
+
+    private void atualizarGiro() {
+        GyroController.TurnOutput resultado = gyro.updateTurn();
+
+        ultimoAnguloGiro = resultado.angle;
+        ultimoErroGiro = resultado.error;
+        ultimaPotenciaGiro = resultado.turnPower;
+
+        if (resultado.status == GyroController.TurnStatus.SUCCESS) {
+            iniciarSegundoAvanco();
+            return;
+        }
+
+        if (resultado.status == GyroController.TurnStatus.TIMEOUT) {
+            motivoFalha = "TIMEOUT_GIRO";
+            estado = Estado.FALHA;
+            pararMotores();
+            return;
+        }
+
+        // Mesmo giro diferencial do TeleOp com avanco = 0:
+        // esquerda = giro e direita = -giro na mistura lógica.
+        double avanco = 0.0;
+        double giro = Range.clip(
+                resultado.turnPower,
+                -1.0,
+                1.0
+        );
+
+        double esquerda = Range.clip(
+                avanco + giro,
+                -1.0,
+                1.0
+        );
+
+        double direita = Range.clip(
+                avanco - giro,
+                -1.0,
+                1.0
+        );
+
+        motorEsq.setPower(-esquerda);
+        motorDir.setPower(direita);
+    }
+
+    private void iniciarSegundoAvanco() {
+        pararMotores();
+
+        motorDir.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        motorEsq.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+
+        ciclosResetEncoders = 0;
+        inicioResetNanos = System.nanoTime();
+        estado = Estado.RESETANDO_ENCODERS;
+    }
+
+    private void atualizarResetEncoders() {
+        pararMotores();
+
+        int posicaoDir = Math.abs(motorDir.getCurrentPosition());
+        int posicaoEsq = Math.abs(motorEsq.getCurrentPosition());
+        boolean ambosZerados = posicaoDir <= TOLERANCIA_RESET_TICKS
+                && posicaoEsq <= TOLERANCIA_RESET_TICKS;
+
+        if (ambosZerados) {
+            ciclosResetEncoders++;
+        } else {
+            ciclosResetEncoders = 0;
+        }
+
+        if (ciclosResetEncoders >= CICLOS_RESET_ESTAVEL) {
+            motorDir.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            motorEsq.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
+            alvoDir = calcularTicks(DISTANCIA_SEGUNDO_AVANCO_CM);
+            alvoEsq = calcularTicks(DISTANCIA_SEGUNDO_AVANCO_CM);
+            inicioMovimentoNanos = System.nanoTime();
+            estado = Estado.MOVENDO_APOS_GIRO;
+            return;
+        }
+
+        if (tempoDesde(inicioResetNanos) >= TIMEOUT_RESET_ENCODERS_S) {
+            motivoFalha = "RESET_ENCODERS_NAO_CONFIRMADO";
+            estado = Estado.FALHA;
+            pararMotores();
+        }
+    }
+
     private void finalizarComSucesso() {
         pararMotores();
-        motorDir.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        motorEsq.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        motorDir.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        motorEsq.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         estado = Estado.FINALIZADO;
     }
 
@@ -207,7 +321,12 @@ public class LeavePark extends OpMode {
 
     private void atualizarTelemetria() {
         telemetry.addData("Estado", estado);
-        telemetry.addData("Distância alvo (cm)", DISTANCIA_LEAVE_PARK_CM);
+        telemetry.addData(
+                "Distância alvo (cm)",
+                estado == Estado.MOVENDO_APOS_GIRO
+                        ? DISTANCIA_SEGUNDO_AVANCO_CM
+                        : DISTANCIA_LEAVE_PARK_CM
+        );
         telemetry.addData("Alvo ticks", "E %d | D %d", alvoEsq, alvoDir);
         telemetry.addData(
                 "Posição atual",
@@ -215,23 +334,59 @@ public class LeavePark extends OpMode {
                 motorEsq == null ? 0 : motorEsq.getCurrentPosition(),
                 motorDir == null ? 0 : motorDir.getCurrentPosition()
         );
+        telemetry.addData(
+                "Potência motores",
+                "E %.2f | D %.2f",
+                motorEsq == null ? 0.0 : motorEsq.getPower(),
+                motorDir == null ? 0.0 : motorDir.getPower()
+        );
 
         if (gyro != null) {
             telemetry.addData("Heading", "%.2f graus", gyro.getContinuousAngle());
             telemetry.addData("Erro heading", "%.2f graus", gyro.getHeadingError());
         }
 
-        if (estado == Estado.MOVENDO) {
+        if (estado == Estado.MOVENDO
+                || estado == Estado.MOVENDO_APOS_GIRO) {
             telemetry.addData(
                     "Tempo",
                     "%.2f / %.2f s",
                     tempoDesde(inicioMovimentoNanos),
                     TIMEOUT_MOVIMENTO_S
             );
+        } else if (estado == Estado.GIRANDO) {
+            telemetry.addData(
+                    "Giro",
+                    "ângulo %.1f | erro %.1f | potência %.2f",
+                    ultimoAnguloGiro,
+                    ultimoErroGiro,
+                    ultimaPotenciaGiro
+            );
+            telemetry.addData(
+                    "Tempo giro",
+                    "%.2f / %.2f s",
+                    tempoDesde(inicioMovimentoNanos),
+                    TIMEOUT_GIRO_S
+            );
+        } else if (estado == Estado.RESETANDO_ENCODERS) {
+            telemetry.addData(
+                    "Reset encoders",
+                    "E %d | D %d | estáveis %d/%d",
+                    motorEsq.getCurrentPosition(),
+                    motorDir.getCurrentPosition(),
+                    ciclosResetEncoders,
+                    CICLOS_RESET_ESTAVEL
+            );
+            telemetry.addData(
+                    "Tempo reset",
+                    "%.3f / %.3f s",
+                    tempoDesde(inicioResetNanos),
+                    TIMEOUT_RESET_ENCODERS_S
+            );
         } else if (estado == Estado.FINALIZADO) {
             telemetry.addLine("LeavePark concluído");
         } else if (estado == Estado.FALHA) {
-            telemetry.addLine("Falha: timeout do deslocamento");
+            telemetry.addData("Motivo da falha", motivoFalha);
         }
 
         telemetry.update();
@@ -242,10 +397,10 @@ public class LeavePark extends OpMode {
         pararMotores();
 
         if (motorDir != null) {
-            motorDir.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            motorDir.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }
         if (motorEsq != null) {
-            motorEsq.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            motorEsq.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }
     }
 }

@@ -18,7 +18,7 @@ public final class TeleopRegionalConfig {
     public static final String SERVO_FLOR_2 = "servoElevacao2";
 
     // Drive de dois lados (rodas normais/diferencial), mantido da configuração.
-    public static final double DRIVE_POTENCIA_NORMAL = 0.5;
+    public static final double DRIVE_POTENCIA_NORMAL = 0.75;
     public static final double DRIVE_POTENCIA_MAXIMA = 1.0;
     public static final double DRIVE_TICKS_POR_VOLTA = 537.6;
     public static final double DRIVE_CIRCUNFERENCIA_RODA_CM = 9.6 * Math.PI;

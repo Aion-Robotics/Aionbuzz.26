@@ -42,6 +42,13 @@ public class GyroController {
         }
     }
 
+    private static final double MIN_TURN_POWER = 0.14;
+
+    // Tolerâncias usadas para confirmar o fim de um giro.
+    private static final double TOLERANCIA_GIRO_GRAUS = 2.5;
+    private static final double VELOCIDADE_ANGULAR_MAXIMA = 8.0;
+    private static final int LEITURAS_ESTAVEIS_NECESSARIAS = 3;
+
     private final IMU imu;
 
     private double continuousAngle;
@@ -58,8 +65,6 @@ public class GyroController {
     private long turnTimeoutNanos;
     private int stableReadings;
     private TurnStatus turnStatus = TurnStatus.RUNNING;
-
-    private static final double MIN_TURN_POWER = 0.10;
 
     public GyroController(HardwareMap hardwareMap) {
         this(
@@ -129,7 +134,7 @@ public class GyroController {
     }
 
     public double straightCorrection() {
-        return headingCorrection(0.018, 0.12);
+        return headingCorrection(0.022, 0.14);
     }
 
     public double straightCorrection(double kp, double maxCorrection) {
@@ -141,12 +146,20 @@ public class GyroController {
             double kp,
             double maxCorrection
     ) {
-        return Range.clip(yaw * kp, -Math.abs(maxCorrection), Math.abs(maxCorrection));
+        return Range.clip(
+                yaw * kp,
+                -Math.abs(maxCorrection),
+                Math.abs(maxCorrection)
+        );
     }
 
     public double headingCorrection(double kp, double maxCorrection) {
         double error = getHeadingError();
-        return Range.clip(error * kp, -Math.abs(maxCorrection), Math.abs(maxCorrection));
+        return Range.clip(
+                error * kp,
+                -Math.abs(maxCorrection),
+                Math.abs(maxCorrection)
+        );
     }
 
     public void startTurn(double degrees) {
@@ -170,7 +183,9 @@ public class GyroController {
 
     public TurnOutput updateTurn() {
         if (!turnStarted) {
-            throw new IllegalStateException("Chame startTurn() antes de updateTurn().");
+            throw new IllegalStateException(
+                    "Chame startTurn() antes de updateTurn()."
+            );
         }
 
         if (turnFinished) {
@@ -187,14 +202,17 @@ public class GyroController {
         double error = targetAngle - currentAngle;
 
         long now = System.nanoTime();
-        double deltaTime = (now - previousTimeNanos) / 1_000_000_000.0;
+        double deltaTime = (now - previousTimeNanos)
+                / 1_000_000_000.0;
         if (deltaTime <= 0.0) deltaTime = 0.001;
 
-        double rawAngularVelocity = (currentAngle - previousAngle) / deltaTime;
+        double rawAngularVelocity = (currentAngle - previousAngle)
+                / deltaTime;
         filteredAngularVelocity =
-                0.8 * filteredAngularVelocity + 0.2 * rawAngularVelocity;
+                0.8 * filteredAngularVelocity
+                        + 0.2 * rawAngularVelocity;
 
-        double kp = 0.018;
+        double kp = 0.022;
         double kd = 0.0;
 
         double command = Range.clip(
@@ -203,11 +221,12 @@ public class GyroController {
                 0.35
         );
 
-        if (Math.abs(error) < 1.0
-                && Math.abs(filteredAngularVelocity) < 4.0) {
+        if (Math.abs(error) <= TOLERANCIA_GIRO_GRAUS
+                && Math.abs(filteredAngularVelocity)
+                <= VELOCIDADE_ANGULAR_MAXIMA) {
             stableReadings++;
 
-            if (stableReadings >= 5) {
+            if (stableReadings >= LEITURAS_ESTAVEIS_NECESSARIAS) {
                 turnFinished = true;
                 turnStatus = TurnStatus.SUCCESS;
                 command = 0.0;
@@ -217,7 +236,7 @@ public class GyroController {
         }
 
         if (!turnFinished
-                && Math.abs(error) > 1.0
+                && Math.abs(error) > TOLERANCIA_GIRO_GRAUS
                 && Math.abs(command) < MIN_TURN_POWER) {
             command = Math.copySign(MIN_TURN_POWER, command);
         }
@@ -240,7 +259,11 @@ public class GyroController {
         return turnStatus;
     }
 
-    private TurnOutput output(double command, double angle, double error) {
+    private TurnOutput output(
+            double command,
+            double angle,
+            double error
+    ) {
         return new TurnOutput(
                 turnStatus,
                 angle,
@@ -253,6 +276,7 @@ public class GyroController {
     }
 
     private double readYaw() {
-        return imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES);
+        return imu.getRobotYawPitchRollAngles()
+                .getYaw(AngleUnit.DEGREES);
     }
 }

@@ -24,7 +24,7 @@ import java.util.List;
  * motores continuam em movimento. A rampa limita a variação da potência.
  * O bearing continua sendo apenas uma condição de segurança nesta etapa.
  */
-@TeleOp(name = "AlignE4")
+
 public class AlignE4 extends OpMode {
 
     private static final int CAMERA_WIDTH = 640;

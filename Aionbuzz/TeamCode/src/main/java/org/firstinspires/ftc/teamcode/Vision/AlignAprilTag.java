@@ -7,7 +7,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.Rascunhos.RepositoryAprilTag;
 
 
-@TeleOp
+
 public class AlignAprilTag extends OpMode {
 
     private RepositoryAprilTag aprilTag;

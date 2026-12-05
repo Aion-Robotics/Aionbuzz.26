@@ -17,7 +17,7 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
-@TeleOp
+
 public class AlignE3 extends OpMode {
 
     private static final int CAMERA_WIDTH = 640;

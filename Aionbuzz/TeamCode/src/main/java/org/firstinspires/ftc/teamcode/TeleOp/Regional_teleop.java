@@ -19,25 +19,8 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
-/**
- * TeleOp Regional Aion baseado diretamente no ShooterV2 enviado.
- *
- * O bloco original do Shooter V2 (constantes, conversões, validação,
- * calcularPosicaoServo(), controlarAngulacao() e controlarShooter()) foi
- * preservado. DriveTrain, Intake, trava e flor foram integrados ao redor dele.
- *
- * Gamepad 1:
- *   Analógico esquerdo = drivetrain
- *   LB = potência máxima do drivetrain
- *   B (pressionar) = inicia preset B e alinhamento automático; shooter acelera junto
- *   X (pressionar) = inicia preset X e alinhamento automático; X prevalece se ambos forem pressionados
- *   RB = coleta pelo motor Intake
- *   Gatilho direito = pedido de alimentação, sujeito à trava e prontidão
- *   Y = alterna a flor
- *   A = retorna ao controle manual do drivetrain
- */
-@TeleOp(name = "Regional_teleop_AlignE5")
-public class Regional_teleop2 extends OpMode {
+@TeleOp(name = "Teleop Regional")
+public class Regional_teleop extends OpMode {
 
     // =============================================================
     // HARDWARE DO DRIVE, INTAKE, SHOOTER, TRAVA E FLOR
@@ -59,16 +42,16 @@ public class Regional_teleop2 extends OpMode {
     // Confirmar no manual/configuracao do motor quantos ticks por volta
     // correspondem ao eixo lido pelo encoder.
     public static final double TICKS_POR_VOLTA = 28.0;
-    public static final double TOLERANCIA_RPM = 85.0;
+    public static final double TOLERANCIA_RPM = 100.0;
     public static final double TEMPO_ESTAVEL_SEGUNDOS = 0.35;
 
     // Presets mantidos da classe ShooterV2 original.
-    public static final double RPM_B = 3175.0;
-    public static final double ANGULACAO_B = 115.0;
+    public static final double RPM_B = 3185.0;
+    public static final double ANGULACAO_B = 5.0;
     public static final double DISTANCIA_B = 110.0;
 
-    public static final double RPM_X = 3165.0;
-    public static final double ANGULACAO_X = 25.0;
+    public static final double RPM_X = 3100.0;
+    public static final double ANGULACAO_X = 90.0;
     public static final double DISTANCIA_X = 100.0;
 
     public double rpmAlvo = 0.0;
@@ -82,9 +65,9 @@ public class Regional_teleop2 extends OpMode {
     private static final double DENTES_CAPUZ = 16.0;
     private static final double RELACAO_ENGRENAGEM =
             DENTES_SERVO / DENTES_CAPUZ;
-    private static final double SENTIDO_ENGRENAGEM = -1.0;
-    private static final double ANGULO_CAPUZ_ZERO = 10.0;
-    private static final double ANGULO_SERVO_ZERO = 100.0;
+    private static final double SENTIDO_ENGRENAGEM = 1.0;
+    private static final double ANGULO_CAPUZ_ZERO = 0.0;
+    private static final double ANGULO_SERVO_ZERO = 180.0;
     private static final double ANGULO_SERVO_MINIMO = 0.0;
     private static final double ANGULO_SERVO_MAXIMO = 300.0;
     private static final double POSICAO_MINIMA = 0.10;
@@ -129,7 +112,7 @@ public class Regional_teleop2 extends OpMode {
     private static final int CAMERA_WIDTH = 640;
     private static final int CAMERA_HEIGHT = 480;
     private static final double RANGE_SHOOTER_B_IN = 61.3;
-    private static final double RANGE_SHOOTER_X_IN = 54.0;
+    private static final double RANGE_SHOOTER_X_IN = 57.9;
     private static final double TOLERANCIA_RANGE_IN = 2.0;
     private static final double DEADBAND_RANGE_IN = 1.0;
     private static final double ALFA_FILTRO_RANGE = 0.35;
@@ -141,10 +124,10 @@ public class Regional_teleop2 extends OpMode {
     private static final double INTERVALO_CONTROLE_S = 0.08;
     private static final double KP_AVANCO = 0.030;
     private static final double KD_AVANCO = 0.003;
-    private static final double KP_RE = 0.024;
-    private static final double KD_RE = 0.002;
-    private static final double KP_GIRO = 0.050;
-    private static final double KD_GIRO = 0.002;
+    private static final double KP_RE = 0.025;
+    private static final double KD_RE = 0.0027;
+    private static final double KP_GIRO = 0.057;
+    private static final double KD_GIRO = 0.0025;
     private static final double POTENCIA_MINIMA_AVANCO = 0.30;
     private static final double POTENCIA_MINIMA_RE = 0.35;
     private static final double POTENCIA_MAXIMA_AVANCO = 0.70;
@@ -154,6 +137,9 @@ public class Regional_teleop2 extends OpMode {
     private static final double ERRO_GIRO_PERFIL_MEDIO_GRAUS = 4.0;
     private static final double ERRO_GIRO_PERFIL_FINAL_GRAUS = 1.5;
     private static final double POTENCIA_MANUAL = 0.50;
+    // O piloto normalmente leva o stick ao maximo para assumir o controle.
+    // O valor 0.80 tolera pequena variacao do analógico sem sair antes disso.
+    private static final double LIMIAR_SAIDA_ALINHAMENTO = 0.80;
     private static final double RAMPA_POR_S = 5.5;
     private static final double RAMPA_GIRO_SUBIDA_POR_S = 8.0;
     private static final double RAMPA_GIRO_DESCIDA_POR_S = 3.5;
@@ -209,6 +195,7 @@ public class Regional_teleop2 extends OpMode {
         servoTrava = hardwareMap.get(
                 Servo.class, TeleopRegionalConfig.SERVO_TRAVA);
 
+        servoAngulacao.setDirection(Servo.Direction.REVERSE);
         motorIntake.setDirection(TeleopRegionalConfig.DIRECAO_MOTOR_INTAKE);
         motorEsq.setDirection(TeleopRegionalConfig.DIRECAO_MOTOR_ESQUERDO);
 
@@ -285,6 +272,18 @@ public class Regional_teleop2 extends OpMode {
     // =============================================================
 
     private void processarBotoesAlinhamento() {
+        // No mapeamento deste TeleOp, left_stick_x e o eixo de frente/re.
+        // Um comando intencional nesse eixo devolve o drivetrain ao piloto,
+        // sem exigir o botao A. A troca ocorre antes do controle automatico
+        // no loop, portanto o mesmo comando ja move o robo neste ciclo.
+        boolean pilotoComandouAvancoOuRe =
+                Math.abs(gamepad1.left_stick_x) >= LIMIAR_SAIDA_ALINHAMENTO;
+        if (estadoAlinhamento != EstadoAlinhamento.MANUAL
+                && pilotoComandouAvancoOuRe) {
+            estadoAlinhamento = EstadoAlinhamento.MANUAL;
+            resetarControleAlinhamento();
+        }
+
         if (gamepad1.a && !ultimoA && estadoAlinhamento != EstadoAlinhamento.MANUAL) {
             estadoAlinhamento = EstadoAlinhamento.MANUAL;
             resetarControleAlinhamento();

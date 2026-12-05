@@ -6,7 +6,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.Range;
 
-@TeleOp (name = "ArcadeDrive")
+
 public class DriveTrain extends OpMode {
     private DcMotor motorDir, motorEsq, motorIntake;
     private static final double POTENCIA_MAXIMA = 0.5;
