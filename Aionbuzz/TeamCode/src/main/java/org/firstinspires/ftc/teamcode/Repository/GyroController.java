@@ -11,7 +11,8 @@ public class GyroController {
     public enum TurnStatus {
         RUNNING,
         SUCCESS,
-        TIMEOUT
+        TIMEOUT,
+        IMU_LOST
     }
 
     public static class TurnOutput {
@@ -42,12 +43,13 @@ public class GyroController {
         }
     }
 
-    private static final double MIN_TURN_POWER = 0.14;
+    private static final double MIN_TURN_POWER = 0.18;
 
     // Tolerâncias usadas para confirmar o fim de um giro.
-    private static final double TOLERANCIA_GIRO_GRAUS = 2.5;
-    private static final double VELOCIDADE_ANGULAR_MAXIMA = 8.0;
+    private static final double TOLERANCIA_GIRO_GRAUS = 1;
+    private static final double VELOCIDADE_ANGULAR_MAXIMA = 10.0;
     private static final int LEITURAS_ESTAVEIS_NECESSARIAS = 3;
+    private static final double TIMEOUT_PERDA_IMU_S = 0.50;
 
     private final IMU imu;
 
@@ -65,6 +67,9 @@ public class GyroController {
     private long turnTimeoutNanos;
     private int stableReadings;
     private TurnStatus turnStatus = TurnStatus.RUNNING;
+    private long inicioPerdaImuNanos;
+    private boolean leituraImuValida;
+    private boolean ancorarProximaLeituraValida;
 
     public GyroController(HardwareMap hardwareMap) {
         this(
@@ -92,24 +97,57 @@ public class GyroController {
 
     public void resetYaw() {
         imu.resetYaw();
-        lastYaw = readYaw();
+        double yaw = readYaw();
+        leituraImuValida = ehNumeroValido(yaw);
+        lastYaw = leituraImuValida ? yaw : 0.0;
         continuousAngle = 0.0;
         headingTarget = 0.0;
         headingHoldStarted = false;
+        ancorarProximaLeituraValida = !leituraImuValida;
+        inicioPerdaImuNanos = leituraImuValida
+                ? 0L
+                : System.nanoTime();
     }
 
     public double getYaw() {
-        return readYaw();
+        double yaw = readYaw();
+        if (!ehNumeroValido(yaw)) {
+            registrarPerdaImu();
+            return lastYaw;
+        }
+        registrarRecuperacaoImu(yaw);
+        return yaw;
     }
 
     public double getContinuousAngle() {
         double currentYaw = readYaw();
+
+        if (!ehNumeroValido(currentYaw)) {
+            registrarPerdaImu();
+            return continuousAngle;
+        }
+
+        registrarRecuperacaoImu(currentYaw);
+
+        if (ancorarProximaLeituraValida) {
+            lastYaw = currentYaw;
+            continuousAngle = 0.0;
+            ancorarProximaLeituraValida = false;
+            return continuousAngle;
+        }
+
         double delta = currentYaw - lastYaw;
 
         while (delta > 180.0) delta -= 360.0;
         while (delta < -180.0) delta += 360.0;
 
-        continuousAngle += delta;
+        double novoAngulo = continuousAngle + delta;
+        if (!ehNumeroValido(novoAngulo)) {
+            registrarPerdaImu();
+            return continuousAngle;
+        }
+
+        continuousAngle = novoAngulo;
         lastYaw = currentYaw;
         return continuousAngle;
     }
@@ -120,7 +158,9 @@ public class GyroController {
     }
 
     public void setHeadingTarget(double headingDegrees) {
-        headingTarget = headingDegrees;
+        headingTarget = ehNumeroValido(headingDegrees)
+                ? headingDegrees
+                : continuousAngle;
         headingHoldStarted = true;
     }
 
@@ -134,7 +174,7 @@ public class GyroController {
     }
 
     public double straightCorrection() {
-        return headingCorrection(0.022, 0.14);
+        return headingCorrection(0.032, 0.22);
     }
 
     public double straightCorrection(double kp, double maxCorrection) {
@@ -146,6 +186,11 @@ public class GyroController {
             double kp,
             double maxCorrection
     ) {
+        if (!ehNumeroValido(yaw)
+                || !ehNumeroValido(kp)
+                || !ehNumeroValido(maxCorrection)) {
+            return 0.0;
+        }
         return Range.clip(
                 yaw * kp,
                 -Math.abs(maxCorrection),
@@ -155,6 +200,11 @@ public class GyroController {
 
     public double headingCorrection(double kp, double maxCorrection) {
         double error = getHeadingError();
+        if (!ehNumeroValido(error)
+                || !ehNumeroValido(kp)
+                || !ehNumeroValido(maxCorrection)) {
+            return 0.0;
+        }
         return Range.clip(
                 error * kp,
                 -Math.abs(maxCorrection),
@@ -169,7 +219,14 @@ public class GyroController {
     public void startTurn(double degrees, double timeoutSeconds) {
         double initialAngle = getContinuousAngle();
 
+        if (!ehNumeroValido(initialAngle)) initialAngle = 0.0;
+        if (!ehNumeroValido(degrees)) degrees = 0.0;
+        if (!ehNumeroValido(timeoutSeconds) || timeoutSeconds < 0.0) {
+            timeoutSeconds = 0.0;
+        }
+
         targetAngle = initialAngle + degrees;
+        if (!ehNumeroValido(targetAngle)) targetAngle = initialAngle;
         filteredAngularVelocity = 0.0;
         previousAngle = initialAngle;
         previousTimeNanos = System.nanoTime();
@@ -199,6 +256,22 @@ public class GyroController {
         }
 
         double currentAngle = getContinuousAngle();
+
+        if (!leituraImuValida) {
+            stableReadings = 0;
+
+            if (tempoPerdaImu() >= TIMEOUT_PERDA_IMU_S) {
+                turnFinished = true;
+                turnStatus = TurnStatus.IMU_LOST;
+                return output(0.0, currentAngle,
+                        targetAngle - currentAngle);
+            }
+
+            // Não continuar girando às cegas durante uma perda curta.
+            return output(0.0, currentAngle,
+                    targetAngle - currentAngle);
+        }
+
         double error = targetAngle - currentAngle;
 
         long now = System.nanoTime();
@@ -208,9 +281,13 @@ public class GyroController {
 
         double rawAngularVelocity = (currentAngle - previousAngle)
                 / deltaTime;
+        if (!ehNumeroValido(rawAngularVelocity)) rawAngularVelocity = 0.0;
         filteredAngularVelocity =
                 0.8 * filteredAngularVelocity
                         + 0.2 * rawAngularVelocity;
+        if (!ehNumeroValido(filteredAngularVelocity)) {
+            filteredAngularVelocity = 0.0;
+        }
 
         double kp = 0.022;
         double kd = 0.0;
@@ -264,6 +341,12 @@ public class GyroController {
             double angle,
             double error
     ) {
+        if (!ehNumeroValido(command)) command = 0.0;
+        if (!ehNumeroValido(angle)) angle = continuousAngle;
+        if (!ehNumeroValido(error)) error = 0.0;
+        if (!ehNumeroValido(filteredAngularVelocity)) {
+            filteredAngularVelocity = 0.0;
+        }
         return new TurnOutput(
                 turnStatus,
                 angle,
@@ -278,5 +361,27 @@ public class GyroController {
     private double readYaw() {
         return imu.getRobotYawPitchRollAngles()
                 .getYaw(AngleUnit.DEGREES);
+    }
+
+    private boolean ehNumeroValido(double valor) {
+        return !Double.isNaN(valor) && !Double.isInfinite(valor);
+    }
+
+    private void registrarPerdaImu() {
+        leituraImuValida = false;
+        if (inicioPerdaImuNanos == 0L) {
+            inicioPerdaImuNanos = System.nanoTime();
+        }
+    }
+
+    private void registrarRecuperacaoImu(double yawValido) {
+        leituraImuValida = true;
+        inicioPerdaImuNanos = 0L;
+    }
+
+    private double tempoPerdaImu() {
+        if (inicioPerdaImuNanos == 0L) return 0.0;
+        return (System.nanoTime() - inicioPerdaImuNanos)
+                / 1_000_000_000.0;
     }
 }

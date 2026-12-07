@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.teamcode.Repository.GyroController;
 import org.firstinspires.ftc.teamcode.TeleOp.TeleopRegionalConfig;
 
-@Autonomous(name = "LeavePark")
+@Autonomous(name = "LeavePark Longo")
 public class LeavePark extends OpMode {
 
     // =============================================================
@@ -215,6 +215,13 @@ public class LeavePark extends OpMode {
             return;
         }
 
+        if (resultado.status == GyroController.TurnStatus.IMU_LOST) {
+            motivoFalha = "IMU_LOST";
+            estado = Estado.FALHA;
+            pararMotores();
+            return;
+        }
+
         // Mesmo giro diferencial do TeleOp com avanco = 0:
         // esquerda = giro e direita = -giro na mistura lógica.
         double avanco = 0.0;
@@ -268,6 +275,12 @@ public class LeavePark extends OpMode {
         if (ciclosResetEncoders >= CICLOS_RESET_ESTAVEL) {
             motorDir.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
             motorEsq.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
+            // Cria uma nova referência de yaw após o giro e o reset.
+            // A segunda reta não usa correção de gyro, mas isso evita
+            // carregar drift acumulado para as próximas etapas.
+            gyro.resetYaw();
+            gyro.startHeadingHold();
 
             alvoDir = calcularTicks(DISTANCIA_SEGUNDO_AVANCO_CM);
             alvoEsq = calcularTicks(DISTANCIA_SEGUNDO_AVANCO_CM);

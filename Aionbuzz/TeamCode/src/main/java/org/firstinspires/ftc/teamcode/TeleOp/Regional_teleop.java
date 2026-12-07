@@ -46,12 +46,12 @@ public class Regional_teleop extends OpMode {
     public static final double TEMPO_ESTAVEL_SEGUNDOS = 0.35;
 
     // Presets mantidos da classe ShooterV2 original.
-    public static final double RPM_B = 3185.0;
-    public static final double ANGULACAO_B = 5.0;
+    public static final double RPM_B = 3175.0;
+    public static final double ANGULACAO_B = 65.0;
     public static final double DISTANCIA_B = 110.0;
 
-    public static final double RPM_X = 3100.0;
-    public static final double ANGULACAO_X = 90.0;
+    public static final double RPM_X = 3140.0;
+    public static final double ANGULACAO_X = 85.0;
     public static final double DISTANCIA_X = 100.0;
 
     public double rpmAlvo = 0.0;
@@ -240,6 +240,10 @@ public class Regional_teleop extends OpMode {
     @Override
     public void loop() {
         processarBotoesAlinhamento();
+        if (estadoAlinhamento == EstadoAlinhamento.MANUAL
+                || estadoAlinhamento == EstadoAlinhamento.FALHA) {
+            atualizarRangeSeTagVisivel();
+        }
         if (estadoAlinhamento == EstadoAlinhamento.MANUAL) {
             controlarDriveTrain();
         } else if (estadoAlinhamento == EstadoAlinhamento.FALHA) {
@@ -272,14 +276,12 @@ public class Regional_teleop extends OpMode {
     // =============================================================
 
     private void processarBotoesAlinhamento() {
-        // No mapeamento deste TeleOp, left_stick_x e o eixo de frente/re.
-        // Um comando intencional nesse eixo devolve o drivetrain ao piloto,
-        // sem exigir o botao A. A troca ocorre antes do controle automatico
-        // no loop, portanto o mesmo comando ja move o robo neste ciclo.
-        boolean pilotoComandouAvancoOuRe =
-                Math.abs(gamepad1.left_stick_x) >= LIMIAR_SAIDA_ALINHAMENTO;
-        if (estadoAlinhamento != EstadoAlinhamento.MANUAL
-                && pilotoComandouAvancoOuRe) {
+        // Qualquer comando intencional em um dos dois eixos do drivetrain
+        // devolve o controle ao piloto antes do controle automatico.
+        boolean pilotoComandouDrive =
+                Math.abs(gamepad1.left_stick_x) >= LIMIAR_SAIDA_ALINHAMENTO
+                        || Math.abs(gamepad1.left_stick_y) >= LIMIAR_SAIDA_ALINHAMENTO;
+        if (estadoAlinhamento != EstadoAlinhamento.MANUAL && pilotoComandouDrive) {
             estadoAlinhamento = EstadoAlinhamento.MANUAL;
             resetarControleAlinhamento();
         }
@@ -389,6 +391,14 @@ public class Regional_teleop extends OpMode {
         }
         cronometroControle.reset();
         aplicarMisturaSuave(comandoAvancoAlvo, comandoGiroAlvo);
+    }
+
+    private void atualizarRangeSeTagVisivel() {
+        AprilTagDetection alvo = encontrarMelhorCluster();
+        if (alvo == null || alvo.ftcPose == null) return;
+        if (Double.isNaN(rangeFiltrado)) rangeFiltrado = alvo.ftcPose.range;
+        else rangeFiltrado += ALFA_FILTRO_RANGE
+                * (alvo.ftcPose.range - rangeFiltrado);
     }
 
     private void atualizarLeituraAlinhamento(double range, double bearing) {
@@ -761,9 +771,11 @@ public class Regional_teleop extends OpMode {
         boolean coletaSolicitada = gamepad1.right_bumper && !alimentacaoSolicitada;
         boolean coletaPermitida = coletaSolicitada && !intakeInibidoPelaTrava;
         boolean motorLigado = coletaPermitida || alimentacaoLiberada;
-        motorIntake.setPower(motorLigado
-                ? TeleopRegionalConfig.INTAKE_POTENCIA
-                : 0.0);
+        boolean reversaoSolicitada = gamepad1.left_trigger
+                > TeleopRegionalConfig.ALIMENTACAO_LIMIAR_GATILHO;
+        motorIntake.setPower(reversaoSolicitada
+                ? -TeleopRegionalConfig.INTAKE_POTENCIA
+                : motorLigado ? TeleopRegionalConfig.INTAKE_POTENCIA : 0.0);
     }
 
     private double getDistanciaAtualCm() {
