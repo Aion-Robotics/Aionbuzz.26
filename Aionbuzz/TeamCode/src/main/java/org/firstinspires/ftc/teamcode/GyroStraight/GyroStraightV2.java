@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
-@Autonomous(name = "Gyro Straight 150cm", group = "Autonomous")
+
 public class GyroStraightV2 extends LinearOpMode {
 
     private DcMotor motorDir;

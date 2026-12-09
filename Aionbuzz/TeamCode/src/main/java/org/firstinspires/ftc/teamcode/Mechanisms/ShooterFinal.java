@@ -10,7 +10,6 @@ import com.qualcomm.robotcore.hardware.Servo;
 
 import com.qualcomm.robotcore.util.Range;
 
-@TeleOp
 public class ShooterFinal extends OpMode {
 
     // =====================================================

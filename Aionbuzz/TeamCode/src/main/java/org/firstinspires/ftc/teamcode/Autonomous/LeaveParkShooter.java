@@ -20,7 +20,7 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
-@Autonomous(name = "Leave Park Longo Shooter")
+@Autonomous(name = "Leave Park Longo")
 public class LeaveParkShooter extends OpMode {
 
     // =============================================================
@@ -42,20 +42,19 @@ public class LeaveParkShooter extends OpMode {
     // Shooter e alimentacao: valores do Regional
     // =============================================================
 
-    private static final double RPM_X = 3115.35775;
-    private static final double ANGULACAO_X = 80.5;
+    private static final double RPM_X = 3118.35775;
+    private static final double ANGULACAO_X = 95.0;
     private static final double TICKS_POR_VOLTA_SHOOTER = 28.0;
-    private static final double TOLERANCIA_RPM = 75.0;
-    private static final double TEMPO_RPM_ESTAVEL_S = 0.35;
+    private static final double TOLERANCIA_RPM = 50.0;
+    private static final double TEMPO_RPM_ESTAVEL_S = 0.30;
     private static final double TEMPO_ASSENTAMENTO_ANGULACAO_S = 0.75;
-    // Valores hipoteticos para teste sem calibracao mecanica.
-    // A abertura foi ampliada para dar mais curso util a trava.
+
     private static final double TEMPO_ABERTURA_TRAVA_S = 0.50;
-    private static final double TEMPO_FECHAMENTO_TRAVA_S = 0.15;
+    private static final double TEMPO_FECHAMENTO_TRAVA_S = 0.30;
     private static final int QUANTIDADE_POLENS = 4;
-    private static final double TEMPO_PULSO_TRANSFER_S = 1.15;
-    private static final double TEMPO_MINIMO_ENTRE_DISPAROS_S = 2.5;
-    private static final double TEMPO_MAXIMO_RECUPERACAO_RPM_S = 2.5;
+    private static final double TEMPO_PULSO_TRANSFER_S = 0.75;
+    private static final double TEMPO_MINIMO_ENTRE_DISPAROS_S = 3;
+    private static final double TEMPO_MAXIMO_RECUPERACAO_RPM_S = 3;
 
     private static final double POSICAO_TRAVA_FECHADA = 0.96;
     private static final double POSICAO_TRAVA_ABERTA = 0.82;
@@ -76,7 +75,7 @@ public class LeaveParkShooter extends OpMode {
 
     private static final int CAMERA_WIDTH = 640;
     private static final int CAMERA_HEIGHT = 480;
-    private static final double RANGE_ALVO_B_IN = 57.1;
+    private static final double RANGE_ALVO_X_IN = 51.5;
     private static final double TOLERANCIA_RANGE_IN = 1.0;
     private static final double DEADBAND_RANGE_IN = 0.5;
     private static final double TOLERANCIA_BEARING_GRAUS = 1.0;
@@ -88,9 +87,8 @@ public class LeaveParkShooter extends OpMode {
     private static final double KP_RE = 0.025;
     private static final double KP_GIRO = 0.057;
     private static final double TEMPO_TIMEOUT_ALINHAMENTO_S = 8.0;
-    private static final double TEMPO_PERDA_TAG_S = 0.35;
+    private static final double TEMPO_PERDA_TAG_S = 0.55;
     private static final int FRAMES_ALINHADO = 3;
-    private static final String NOME_CLUSTER_ALVO = "RED AUDIENCE";
 
     private DcMotor motorDir;
     private DcMotor motorEsq;
@@ -364,7 +362,7 @@ public class LeaveParkShooter extends OpMode {
             return;
         }
 
-        double erroRange = RANGE_ALVO_B_IN - rangeAtual;
+        double erroRange = RANGE_ALVO_X_IN - rangeAtual;
         double erroBearing = bearingAtual;
         boolean rangeOk = Math.abs(erroRange) <= TOLERANCIA_RANGE_IN;
         boolean bearingOk = Math.abs(erroBearing) <= TOLERANCIA_BEARING_GRAUS;
@@ -403,17 +401,6 @@ public class LeaveParkShooter extends OpMode {
         for (AprilTagDetection deteccao : deteccoes) {
             if (!(deteccao instanceof AprilTagClusterDetection)
                     || deteccao.ftcPose == null) {
-                continue;
-            }
-
-            AprilTagClusterDetection cluster =
-                    (AprilTagClusterDetection) deteccao;
-            if (cluster.metadata == null) continue;
-
-            String nomeCluster = cluster.metadata.name;
-            if (nomeCluster == null
-                    || !normalizarNomeCluster(nomeCluster)
-                    .equals(normalizarNomeCluster(NOME_CLUSTER_ALVO))) {
                 continue;
             }
 
@@ -503,7 +490,8 @@ public class LeaveParkShooter extends OpMode {
         // acelerado durante nenhuma etapa do LeavePark.
         motorShooter.setVelocity(0.0);
         motorShooter.setPower(0.0);
-        motorIntake.setPower(0.0);
+        // Mantem o intake ativo durante as retas do LeavePark.
+        motorIntake.setPower(TeleopRegionalConfig.INTAKE_POTENCIA);
         servoTrava.setPosition(POSICAO_TRAVA_FECHADA);
 
         alvoDir = calcularTicks(DISTANCIA_LEAVE_PARK_CM);
@@ -515,6 +503,10 @@ public class LeaveParkShooter extends OpMode {
     }
 
     private void atualizarMovimento() {
+        // Reaplica a potencia a cada ciclo para manter o intake ativo
+        // durante o primeiro e o segundo deslocamento para o park.
+        motorIntake.setPower(TeleopRegionalConfig.INTAKE_POTENCIA);
+
         if (chegouAoAlvo(motorDir, alvoDir)
                 && chegouAoAlvo(motorEsq, alvoEsq)) {
             if (estado == Estado.MOVENDO) iniciarGiroEsquerda();
@@ -593,6 +585,7 @@ public class LeaveParkShooter extends OpMode {
 
     private void finalizarComSucesso() {
         pararDrive();
+        motorIntake.setPower(0.0);
         motorShooter.setVelocity(0.0);
         motorShooter.setPower(0.0);
         estado = Estado.FINALIZADO;

@@ -10,7 +10,7 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
-@Autonomous
+
 public class AutonomoOpMode extends OpMode {
     public enum Etapa {
         ALINHAR_JARDIM,

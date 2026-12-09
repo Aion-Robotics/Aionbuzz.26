@@ -13,8 +13,7 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagSingleDetection;
 
 import java.util.List;
 
-@Disabled
-@Autonomous
+
 public class AprilTagsPracticed extends OpMode {
     AprilTagProcessor aprilTag;
     VisionPortal visionPortal;

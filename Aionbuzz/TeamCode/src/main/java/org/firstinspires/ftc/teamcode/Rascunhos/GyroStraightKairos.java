@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
-@Autonomous
+
 public class GyroStraightKairos extends LinearOpMode {
 
     private DcMotor motorDir;

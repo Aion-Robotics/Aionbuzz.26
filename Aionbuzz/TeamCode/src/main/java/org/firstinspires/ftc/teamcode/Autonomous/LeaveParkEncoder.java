@@ -8,7 +8,7 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.TeleOp.TeleopRegionalConfig;
 
-@Autonomous
+
 public class LeaveParkEncoder extends OpMode{
     private static final double DISTANCIA_LEAVE_PARK_CM = 230.0;
     private static final double DISTANCIA_SEGUNDO_AVANCO_CM = 90.0;

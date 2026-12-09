@@ -42,16 +42,16 @@ public class Regional_teleop extends OpMode {
     // Confirmar no manual/configuracao do motor quantos ticks por volta
     // correspondem ao eixo lido pelo encoder.
     public static final double TICKS_POR_VOLTA = 28.0;
-    public static final double TOLERANCIA_RPM = 100.0;
+    public static final double TOLERANCIA_RPM = 55.0;
     public static final double TEMPO_ESTAVEL_SEGUNDOS = 0.35;
 
     // Presets mantidos da classe ShooterV2 original.
-    public static final double RPM_B = 3175.0;
-    public static final double ANGULACAO_B = 65.0;
+    public static final double RPM_B = 3170.35775;
+    public static final double ANGULACAO_B = 65;
     public static final double DISTANCIA_B = 110.0;
 
-    public static final double RPM_X = 3140.0;
-    public static final double ANGULACAO_X = 85.0;
+    public static final double RPM_X = 3118.35775;
+    public static final double ANGULACAO_X = 93.5;
     public static final double DISTANCIA_X = 100.0;
 
     public double rpmAlvo = 0.0;
@@ -92,9 +92,9 @@ public class Regional_teleop extends OpMode {
 
     // Estes tempos pertencem ao intertravamento integrado; não mudam
     // calcularPosicaoServo() nem controlarAngulacao() do ShooterV2.
-    private static final long TEMPO_ASSENTAMENTO_ANGULACAO_NS = 750_000_000L;
-    private static final long TEMPO_ABERTURA_TRAVA_NS = 750_000_000L;
-    private static final long TEMPO_FECHAMENTO_TRAVA_NS = 750_000_000L;
+    private static final long TEMPO_ASSENTAMENTO_ANGULACAO_NS = 550_000_000L;
+    private static final long TEMPO_ABERTURA_TRAVA_NS = 350_000_000L;
+    private static final long TEMPO_FECHAMENTO_TRAVA_NS = 250_000_000L;
     private long inicioPosicionamentoAngulacaoNs = 0L;
     private long inicioAberturaTravaNs = 0L;
     private long inicioFechamentoTravaNs = 0L;
@@ -111,8 +111,8 @@ public class Regional_teleop extends OpMode {
 
     private static final int CAMERA_WIDTH = 640;
     private static final int CAMERA_HEIGHT = 480;
-    private static final double RANGE_SHOOTER_B_IN = 61.3;
-    private static final double RANGE_SHOOTER_X_IN = 57.9;
+    private static final double RANGE_SHOOTER_B_IN = 52.0;
+    private static final double RANGE_SHOOTER_X_IN = 50.5;
     private static final double TOLERANCIA_RANGE_IN = 2.0;
     private static final double DEADBAND_RANGE_IN = 1.0;
     private static final double ALFA_FILTRO_RANGE = 0.35;

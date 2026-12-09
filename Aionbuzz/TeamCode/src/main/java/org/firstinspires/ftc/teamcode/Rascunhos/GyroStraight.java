@@ -10,7 +10,6 @@ import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.AngularVelocity;
 
-@Autonomous(name = "AION - GyroStraight ")
 
 public class GyroStraight extends LinearOpMode {
 

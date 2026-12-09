@@ -9,7 +9,7 @@ import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.teamcode.Repository.GyroController;
 import org.firstinspires.ftc.teamcode.TeleOp.TeleopRegionalConfig;
 
-@Autonomous(name = "LeavePark Longo")
+
 public class LeavePark extends OpMode {
 
     // =============================================================

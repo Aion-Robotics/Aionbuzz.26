@@ -3,7 +3,7 @@ package org.firstinspires.ftc.teamcode.Testes;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
-@TeleOp
+
 public class TeleOpMove extends OpMode {
     RobotHardware drive;
     RobotHardware.Config config;
