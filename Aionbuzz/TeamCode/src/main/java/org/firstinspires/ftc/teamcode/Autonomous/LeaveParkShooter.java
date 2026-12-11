@@ -20,11 +20,11 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
-@Autonomous(name = "Leave Park Longo")
+
 public class LeaveParkShooter extends OpMode {
 
     // =============================================================
-    // LeavePark: valores preservados da versao validada
+    // LeavePark: valores preservados da versão validada
     // =============================================================
 
     private static final double DISTANCIA_LEAVE_PARK_CM = 230.0;
@@ -43,18 +43,28 @@ public class LeaveParkShooter extends OpMode {
     // =============================================================
 
     private static final double RPM_X = 3118.35775;
+    // Comando ligeiramente menor para reduzir overshoot por inércia,
+    // mantendo RPM_X como referência nominal e de telemetria.
+    private static final double RPM_COMANDO_X = RPM_X - 20.0;
     private static final double ANGULACAO_X = 95.0;
     private static final double TICKS_POR_VOLTA_SHOOTER = 28.0;
-    private static final double TOLERANCIA_RPM = 50.0;
+    private static final double TOLERANCIA_RPM = 95.0;
+    private static final double RPM_MINIMO_DISPARO = RPM_X - TOLERANCIA_RPM;
+    private static final double RPM_MAXIMO_DISPARO = RPM_X + 25;
     private static final double TEMPO_RPM_ESTAVEL_S = 0.30;
     private static final double TEMPO_ASSENTAMENTO_ANGULACAO_S = 0.75;
 
-    private static final double TEMPO_ABERTURA_TRAVA_S = 0.50;
-    private static final double TEMPO_FECHAMENTO_TRAVA_S = 0.30;
+    // Temporização equivalente ao intertravamento do TeleOp Regional.
+    // A trava é aberta somente para um pulso e fechada antes da recuperação
+    // do shooter e do próximo pólens.
+    private static final double TEMPO_ABERTURA_TRAVA_S = 0.35;
+    private static final double TEMPO_FECHAMENTO_TRAVA_S = 0.15;
     private static final int QUANTIDADE_POLENS = 4;
-    private static final double TEMPO_PULSO_TRANSFER_S = 0.75;
+    private static final double TEMPO_PULSO_TRANSFER_S = 0.20;
     private static final double TEMPO_MINIMO_ENTRE_DISPAROS_S = 3;
     private static final double TEMPO_MAXIMO_RECUPERACAO_RPM_S = 3;
+    // Após este prazo, abandona a tentativa de tiro e inicia o Leave Park.
+    private static final double TEMPO_MAXIMO_TENTATIVA_TIRO_S = 8.0;
 
     private static final double POSICAO_TRAVA_FECHADA = 0.96;
     private static final double POSICAO_TRAVA_ABERTA = 0.82;
@@ -70,12 +80,12 @@ public class LeaveParkShooter extends OpMode {
     private static final double POSICAO_SERVO_MAXIMA = 0.99;
 
     // =============================================================
-    // AprilTag: mesmos parametros de range do preset B do Regional
+    // AprilTag: mesmos parâmetros de range do preset B do Regional
     // =============================================================
 
     private static final int CAMERA_WIDTH = 640;
     private static final int CAMERA_HEIGHT = 480;
-    private static final double RANGE_ALVO_X_IN = 51.5;
+    private static final double RANGE_ALVO_X_IN = 50.5;
     private static final double TOLERANCIA_RANGE_IN = 1.0;
     private static final double DEADBAND_RANGE_IN = 0.5;
     private static final double TOLERANCIA_BEARING_GRAUS = 1.0;
@@ -107,6 +117,7 @@ public class LeaveParkShooter extends OpMode {
     private long inicioResetNanos;
     private long inicioRpmEstavelNanos;
     private long inicioTagPerdidaNanos;
+    private long inicioTentativaTiroNanos;
 
     private int alvoDir;
     private int alvoEsq;
@@ -196,12 +207,19 @@ public class LeaveParkShooter extends OpMode {
         gyro.resetYaw();
         gyro.startHeadingHold();
         selecionarPresetB();
+        inicioTentativaTiroNanos = 0L;
+        ciclosAlimentacao = 0;
+        tiroRealizado = false;
         iniciarEstado(Estado.ALINHANDO);
     }
 
     @Override
     public void loop() {
         atualizarShooter();
+
+        if (tentativaTiroExpirou()) {
+            iniciarParkPorTimeoutTiro();
+        }
 
         switch (estado) {
             case ALINHANDO:
@@ -319,12 +337,30 @@ public class LeaveParkShooter extends OpMode {
             servoAngulacao.setPosition(posicaoServoCalculada);
         }
 
-        motorShooter.setVelocity(RPM_X * TICKS_POR_VOLTA_SHOOTER / 60.0);
+        double rpmComando = RPM_COMANDO_X;
+        if (Double.isFinite(velocidadeRealRPM)
+                && velocidadeRealRPM > RPM_MAXIMO_DISPARO) {
+            // Detectou overspeed: reduz o setpoint imediatamente e reinicia
+            // a janela de estabilidade antes de permitir novo disparo.
+            rpmComando = RPM_COMANDO_X - 20.0;
+            rpmEstavel = false;
+            inicioRpmEstavelNanos = 0L;
+        }
+
+        motorShooter.setVelocity(
+                rpmComando * TICKS_POR_VOLTA_SHOOTER / 60.0
+        );
         velocidadeRealRPM = Math.abs(motorShooter.getVelocity())
                 * 60.0 / TICKS_POR_VOLTA_SHOOTER;
         erroRPM = Math.abs(RPM_X - velocidadeRealRPM);
 
-        if (Double.isFinite(erroRPM) && erroRPM <= TOLERANCIA_RPM) {
+        boolean rpmDentroDaFaixa = Double.isFinite(velocidadeRealRPM)
+                && velocidadeRealRPM >= RPM_MINIMO_DISPARO
+                && velocidadeRealRPM <= RPM_MAXIMO_DISPARO;
+
+        if (Double.isFinite(erroRPM)
+                && erroRPM <= TOLERANCIA_RPM
+                && rpmDentroDaFaixa) {
             if (inicioRpmEstavelNanos == 0L) {
                 inicioRpmEstavelNanos = System.nanoTime();
             }
@@ -371,6 +407,7 @@ public class LeaveParkShooter extends OpMode {
             ciclosAlinhado++;
             pararDrive();
             if (ciclosAlinhado >= FRAMES_ALINHADO) {
+                inicioTentativaTiroNanos = System.nanoTime();
                 iniciarEstado(Estado.AGUARDANDO_SHOOTER);
             }
             return;
@@ -428,7 +465,6 @@ public class LeaveParkShooter extends OpMode {
         // Mantem o intake/transfer parado enquanto a trava termina de abrir.
         motorIntake.setPower(0.0);
         if (tempoDesde(inicioEstadoNanos) >= TEMPO_ABERTURA_TRAVA_S) {
-            ciclosAlimentacao = 0;
             // Neste robô, o mesmo motor faz o intake e o transfer.
             motorIntake.setPower(TeleopRegionalConfig.INTAKE_POTENCIA);
             iniciarEstado(Estado.ALIMENTANDO);
@@ -444,12 +480,10 @@ public class LeaveParkShooter extends OpMode {
             ciclosAlimentacao++;
             tiroRealizado = ciclosAlimentacao >= QUANTIDADE_POLENS;
 
-            if (tiroRealizado) {
-                servoTrava.setPosition(POSICAO_TRAVA_FECHADA);
-                iniciarEstado(Estado.FECHANDO_TRAVA);
-            } else {
-                iniciarEstado(Estado.PAUSANDO_ENTRE_DISPAROS);
-            }
+            // Fecha após cada pulso, não somente depois do quarto pólens.
+            // Isso impede que a coluna avance vários pólens em sequência.
+            servoTrava.setPosition(POSICAO_TRAVA_FECHADA);
+            iniciarEstado(Estado.FECHANDO_TRAVA);
         }
     }
 
@@ -461,21 +495,54 @@ public class LeaveParkShooter extends OpMode {
         boolean intervaloMinimoCumprido = tempoPausa
                 >= TEMPO_MINIMO_ENTRE_DISPAROS_S;
         boolean rpmRecuperado = rpmEstavel;
-        boolean limiteRecuperacaoAtingido = tempoPausa
-                >= TEMPO_MAXIMO_RECUPERACAO_RPM_S;
 
-        if (intervaloMinimoCumprido
-                && (rpmRecuperado || limiteRecuperacaoAtingido)) {
-            motorIntake.setPower(TeleopRegionalConfig.INTAKE_POTENCIA);
-            iniciarEstado(Estado.ALIMENTANDO);
+        // Nunca libera um disparo apenas porque o tempo passou.
+        // O RPM precisa estar dentro da tolerancia configurada.
+        if (intervaloMinimoCumprido && rpmRecuperado) {
+            // Cada pólens começa com uma nova abertura da trava. Não pode
+            // alimentar diretamente com a trava fechada após a pausa.
+            servoTrava.setPosition(POSICAO_TRAVA_ABERTA);
+            iniciarEstado(Estado.ABRINDO_TRAVA);
         }
+    }
+
+    private boolean tentativaTiroExpirou() {
+        if (inicioTentativaTiroNanos == 0L || !estadoDuranteTentativaTiro()) {
+            return false;
+        }
+        return tempoDesde(inicioTentativaTiroNanos)
+                >= TEMPO_MAXIMO_TENTATIVA_TIRO_S;
+    }
+
+    private boolean estadoDuranteTentativaTiro() {
+        return estado == Estado.AGUARDANDO_SHOOTER
+                || estado == Estado.ABRINDO_TRAVA
+                || estado == Estado.ALIMENTANDO
+                || estado == Estado.PAUSANDO_ENTRE_DISPAROS
+                || estado == Estado.FECHANDO_TRAVA;
+    }
+
+    private void iniciarParkPorTimeoutTiro() {
+        motivoFalha = "TEMPO_TIRO_ESGOTADO_LEAVE_PARK";
+        inicioTentativaTiroNanos = 0L;
+        ciclosAlimentacao = 0;
+        tiroRealizado = false;
+        servoTrava.setPosition(POSICAO_TRAVA_FECHADA);
+        motorIntake.setPower(0.0);
+        iniciarLeavePark();
     }
 
     private void atualizarFechamentoTrava() {
         pararDrive();
         motorIntake.setPower(0.0);
         if (tempoDesde(inicioEstadoNanos) >= TEMPO_FECHAMENTO_TRAVA_S) {
-            iniciarLeavePark();
+            if (tiroRealizado) {
+                iniciarLeavePark();
+            } else {
+                // Só começa a recuperação e a espera pelo próximo disparo
+                // depois que a trava terminou de fechar.
+                iniciarEstado(Estado.PAUSANDO_ENTRE_DISPAROS);
+            }
         }
     }
 
@@ -490,6 +557,7 @@ public class LeaveParkShooter extends OpMode {
         // acelerado durante nenhuma etapa do LeavePark.
         motorShooter.setVelocity(0.0);
         motorShooter.setPower(0.0);
+        inicioTentativaTiroNanos = 0L;
         // Mantem o intake ativo durante as retas do LeavePark.
         motorIntake.setPower(TeleopRegionalConfig.INTAKE_POTENCIA);
         servoTrava.setPosition(POSICAO_TRAVA_FECHADA);
@@ -649,6 +717,10 @@ public class LeaveParkShooter extends OpMode {
         telemetry.addData("Tiro realizado", tiroRealizado);
         telemetry.addData("Shooter alvo/real RPM", "%.0f / %.0f", RPM_X, velocidadeRealRPM);
         telemetry.addData("Erro RPM", "%.0f | estavel=%s", erroRPM, rpmEstavel);
+        telemetry.addData("Tempo tentativa tiro", "%.1f / %.1f s",
+                inicioTentativaTiroNanos == 0L
+                        ? 0.0 : tempoDesde(inicioTentativaTiroNanos),
+                TEMPO_MAXIMO_TENTATIVA_TIRO_S);
         telemetry.addData("Angulacao valida", angulacaoValida);
         telemetry.addData("Range/Bearing", "%.1f in / %.1f graus", rangeAtual, bearingAtual);
         telemetry.addData("Posicoes encoder", "E %d | D %d",

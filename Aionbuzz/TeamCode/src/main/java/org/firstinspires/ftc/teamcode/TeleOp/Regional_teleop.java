@@ -42,8 +42,8 @@ public class Regional_teleop extends OpMode {
     // Confirmar no manual/configuracao do motor quantos ticks por volta
     // correspondem ao eixo lido pelo encoder.
     public static final double TICKS_POR_VOLTA = 28.0;
-    public static final double TOLERANCIA_RPM = 55.0;
-    public static final double TEMPO_ESTAVEL_SEGUNDOS = 0.35;
+    public static final double TOLERANCIA_RPM = 85.0;
+    public static final double TEMPO_ESTAVEL_SEGUNDOS = 0.25;
 
     // Presets mantidos da classe ShooterV2 original.
     public static final double RPM_B = 3170.35775;
@@ -51,7 +51,7 @@ public class Regional_teleop extends OpMode {
     public static final double DISTANCIA_B = 110.0;
 
     public static final double RPM_X = 3118.35775;
-    public static final double ANGULACAO_X = 93.5;
+    public static final double ANGULACAO_X = 90;
     public static final double DISTANCIA_X = 100.0;
 
     public double rpmAlvo = 0.0;
@@ -67,7 +67,7 @@ public class Regional_teleop extends OpMode {
             DENTES_SERVO / DENTES_CAPUZ;
     private static final double SENTIDO_ENGRENAGEM = 1.0;
     private static final double ANGULO_CAPUZ_ZERO = 0.0;
-    private static final double ANGULO_SERVO_ZERO = 180.0;
+    private static final double ANGULO_SERVO_ZERO = 165.0;
     private static final double ANGULO_SERVO_MINIMO = 0.0;
     private static final double ANGULO_SERVO_MAXIMO = 300.0;
     private static final double POSICAO_MINIMA = 0.10;

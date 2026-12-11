@@ -20,7 +20,6 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
-@Autonomous(name = "Leave Park Longo 2")
 public class LeaveShooter2 extends OpMode {
 
     // =============================================================

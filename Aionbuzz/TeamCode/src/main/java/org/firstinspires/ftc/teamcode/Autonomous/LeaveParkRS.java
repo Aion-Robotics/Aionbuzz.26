@@ -20,7 +20,6 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
 
-@Autonomous(name = "Leave Park Curto")
 public class LeaveParkRS extends OpMode {
 
     // =============================================================
@@ -86,9 +85,9 @@ public class LeaveParkRS extends OpMode {
     private static final double KP_AVANCO = 0.030;
     private static final double KP_RE = 0.025;
     private static final double KP_GIRO = 0.057;
-    private static final double TEMPO_LIMITE_IDENTIFICACAO_TAG_S = 18.0;
+    private static final double TEMPO_LIMITE_IDENTIFICACAO_TAG_S = 13.0;
     private static final double TEMPO_TIMEOUT_ALINHAMENTO_S = 8.0;
-    private static final double TEMPO_PERDA_TAG_S = 0.55;
+    private static final double TEMPO_PERDA_TAG_S = 0.75;
     private static final int FRAMES_ALINHADO = 3;
     private DcMotor motorDir;
     private DcMotor motorEsq;

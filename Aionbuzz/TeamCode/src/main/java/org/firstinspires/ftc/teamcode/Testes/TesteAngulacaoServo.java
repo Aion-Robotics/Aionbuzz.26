@@ -5,7 +5,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.Range;
 
-
+@TeleOp
 public class TesteAngulacaoServo extends OpMode{
 
 
@@ -26,8 +26,8 @@ public class TesteAngulacaoServo extends OpMode{
         private static final double POSICAO_MAXIMA = 0.99;
 
         // Mesmos ângulos dos presets B/X encontrados no arquivo enviado.
-        private static final double ANGULO_PRESET_B = 115.0;
-        private static final double ANGULO_PRESET_X = 45.0;
+        private static final double ANGULO_PRESET_B = 65.0;
+        private static final double ANGULO_PRESET_X = 80.0;
 
         private static final double PASSO_ANGULO_GROSSO = 1.0;
         private static final double PASSO_ANGULO_FINO = 0.1;
